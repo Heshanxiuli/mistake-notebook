@@ -1,0 +1,22 @@
+# 虚拟环境与缓存
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# 本地数据库与密钥（用 seed_demo 生成演示数据，密钥首次运行自动生成）
+db.sqlite3
+.secret_key
+
+# 用户上传的图片
+media/*
+!media/.gitkeep
+
+# collectstatic 产物
+staticfiles/
+
+# 截图/临时脚本
+_shots/
+*.log
+.idea/
+.vscode/
