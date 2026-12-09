@@ -236,10 +236,26 @@ def mistake_create(request):
             mistake.status = "vague"
             if not mistake.title:
                 mistake.title = (mistake.stem or "拍照录入的错题")[:80]
-            mistake.save()
-            form.save_tags(mistake)
-            done = mistake
-            messages.success(request, "错题已收录")
+
+            # 同一道题（同科目 + 同题干）不重复收录，避免刷两下把数字撑大
+            stem = (mistake.stem or "").strip()
+            duplicate = None
+            if stem and not mistake.image:
+                duplicate = (
+                    Mistake.objects.filter(
+                        owner=request.user, subject=mistake.subject, stem=stem
+                    )
+                    .order_by("pk")
+                    .first()
+                )
+            if duplicate:
+                done = duplicate
+                messages.info(request, "这道题已经在错题本里了，没有重复收录")
+            else:
+                mistake.save()
+                form.save_tags(mistake)
+                done = mistake
+                messages.success(request, "错题已收录")
         else:
             messages.error(request, "还差一点：选科目，或者上传图片/写题干")
     else:

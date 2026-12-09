@@ -189,6 +189,22 @@ class UploadAndCrudTests(BaseSetUp):
         self.assertEqual(m.status, "known")
         self.assertTrue(m.tags.filter(name="周测卷").exists())
 
+    def test_create_skips_duplicate_stem(self):
+        self.login()
+        self.make_mistake()
+        resp = self.client.post(
+            reverse("notebook:mistake_create"),
+            {
+                "subject": self.subject.pk,
+                "stem": "一根绳子剪去 1/4 后还剩 9 米，原长多少米？",
+                "answer": "12 米",
+            },
+            follow=True,
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(Mistake.objects.count(), 1)
+        self.assertContains(resp, "没有重复收录")
+
     def test_delete_mistake(self):
         self.login()
         m = self.make_mistake()
