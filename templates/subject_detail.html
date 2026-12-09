@@ -1,0 +1,113 @@
+{% extends "base.html" %}
+{% block title %}{{ subject.name }}错题 · 错题打印{% endblock %}
+
+{% block header %}
+<header class="appbar center">
+  <a class="back" href="{% if mode == 'select' %}{% url 'notebook:subject_detail' subject.id %}{% else %}{% url 'notebook:notebook' %}{% endif %}" aria-label="返回">
+    <svg class="ico"><use href="#i-back"/></svg>
+  </a>
+  <h2 class="appbar-title">{% if mode == 'select' %}请选择错题{% else %}错题打印{% endif %}</h2>
+  {% if mode == 'select' %}
+    <button class="appbar-action" type="button" id="select-all">全选</button>
+  {% else %}
+    <span style="width:34px"></span>
+  {% endif %}
+</header>
+{% endblock %}
+
+{% block content %}
+<p class="small muted" style="margin:0 4px 4px;">{{ subject.name }} · 共 {{ count }} 道错题</p>
+
+{% if groups %}
+  {% if mode == 'select' %}
+    <form id="pick-form" method="post" action="{% url 'notebook:paper_create' %}">
+      {% csrf_token %}
+  {% endif %}
+
+    {% for group in groups %}
+      <section class="date-group" data-group="{{ forloop.counter }}">
+        <div class="date-head">
+          <span class="tri"></span>
+          {{ group.date }}
+          <span class="count">{{ group.items|length }} 道</span>
+          {% if mode == 'select' %}
+            <button class="date-add" type="button" data-toggle-group="{{ forloop.counter }}" aria-label="全选这一天">
+              <svg class="ico"><use href="#i-plus"/></svg>
+            </button>
+          {% endif %}
+        </div>
+
+        {% for m in group.items %}
+          <article class="quiz-card">
+            {% if mode == 'select' %}
+              <label class="pick" aria-label="选择这道题">
+                <input type="checkbox" name="ids" value="{{ m.id }}" hidden>
+                <svg class="ico"><use href="#i-plus"/></svg>
+              </label>
+            {% endif %}
+
+            <div class="quiz-body">
+              <div class="quiz-tools">
+                {% if mode != 'select' %}
+                  <form method="post" action="{% url 'notebook:mistake_delete' m.id %}">
+                    {% csrf_token %}
+                    <button class="icon-btn danger" type="submit" aria-label="删除这道错题"
+                            onclick="return confirm('删除这道错题？删除后不可恢复')">
+                      <svg class="ico"><use href="#i-trash"/></svg>
+                    </button>
+                  </form>
+                {% endif %}
+                <a class="link-quiet" href="{% url 'notebook:mistake_detail' m.id %}">题目详情</a>
+              </div>
+
+              <a class="quiz-thumb" href="{% url 'notebook:mistake_detail' m.id %}">
+                {% if m.image %}
+                  <img src="{{ m.image.url }}" alt="错题图片">
+                {% else %}
+                  <span class="no-img">{{ m.stem|default:"拍照录入的错题" }}</span>
+                {% endif %}
+              </a>
+
+              <details>
+                <summary class="quiz-more">
+                  <span class="dot"><svg class="ico"><use href="#i-down"/></svg></span>
+                  更多错题点击展开
+                </summary>
+                <div class="quiz-extra">
+                  <strong>参考答案</strong>
+                  {{ m.answer|default:"还没填参考答案，点「题目详情」补上" }}
+                </div>
+              </details>
+            </div>
+          </article>
+        {% endfor %}
+      </section>
+    {% endfor %}
+  {% if mode == 'select' %}
+    </form>
+  {% endif %}
+
+  {% if mode == 'select' %}
+    <div class="float-bar">
+      <span class="float-count">
+        <svg class="ico"><use href="#i-check"/></svg>
+        已选错题 <b id="picked">0</b>
+      </span>
+      <button class="btn btn-ghost" type="submit" form="pick-form">生成错题练习</button>
+    </div>
+  {% else %}
+    <div class="float-bar single">
+      <a class="btn btn-ghost" href="?mode=select">
+        <svg class="ico"><use href="#i-check"/></svg>
+        选题组卷
+      </a>
+    </div>
+  {% endif %}
+{% else %}
+  <div class="empty">
+    <svg class="ico"><use href="#i-book"/></svg>
+    <p>{{ subject.name }}还没有错题<br>拍一张就开始整理吧</p>
+    <a class="btn btn-primary" href="{% url 'notebook:mistake_create' %}">去录入错题</a>
+  </div>
+{% endif %}
+{% endblock %}

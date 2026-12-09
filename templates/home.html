@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block title %}首页 · 错题整理{% endblock %}
+
+{% block content %}
+<div class="hello-row">
+  <div>
+    <h1>HELLO！你好呀</h1>
+    <p class="sub">已收录 {{ total }} 道错题，今天也顺手整理一下吧</p>
+  </div>
+  {% include "partials/grade_pill.html" %}
+</div>
+
+<div class="big-actions">
+  <a class="big-btn" href="{% url 'notebook:mistake_create' %}">
+    <svg class="ico"><use href="#i-camera"/></svg>
+    错题录入
+  </a>
+  <a class="big-btn" href="{% url 'notebook:documents' %}">
+    <svg class="ico"><use href="#i-print"/></svg>
+    导出打印
+  </a>
+</div>
+
+<section class="section">
+  <div class="section-head">
+    <span class="label-pill">各科资料</span>
+    <a class="section-more" href="{% url 'notebook:notebook' %}">全部错题 ›</a>
+  </div>
+
+  <div class="rows">
+    {% for subject in subjects %}
+      <a class="row-card" href="{% url 'notebook:subject_detail' subject.id %}">
+        <span class="row-icon"><svg class="ico"><use href="#i-book"/></svg></span>
+        <span class="row-text">
+          <span class="row-name">{{ subject.name }}</span>
+          <span class="row-sub">{{ subject.user_count }} 道错题 · 点进去看错题打印</span>
+        </span>
+        <span class="row-go"><svg class="ico"><use href="#i-next"/></svg></span>
+      </a>
+    {% empty %}
+      <div class="empty">
+        <svg class="ico"><use href="#i-book"/></svg>
+        <p>还没有可选科目，去后台加一个吧</p>
+      </div>
+    {% endfor %}
+  </div>
+</section>
+{% endblock %}

@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+{% block title %}管理后台 · 错题整理{% endblock %}
+
+{% block header %}
+<header class="appbar">
+  <a class="back" href="{% url 'notebook:mine' %}" aria-label="返回">
+    <svg class="ico"><use href="#i-back"/></svg>
+  </a>
+  <h2 class="appbar-title">管理后台</h2>
+  <a class="appbar-action" href="/admin/">Django Admin</a>
+</header>
+{% endblock %}
+
+{% block content %}
+<div class="manage-grid">
+  <div><b>{{ total_users }}</b><span>注册用户</span></div>
+  <div><b>{{ total_mistakes }}</b><span>错题总数</span></div>
+  <div><b>{{ total_papers }}</b><span>试卷总数</span></div>
+  <div><b>{{ known_rate }}%</b><span>已懂占比</span></div>
+</div>
+
+<section class="panel" style="margin-top:14px;">
+  <h3 class="panel-title"><span class="dot-p"></span>科目分布</h3>
+  <table class="table">
+    <thead><tr><th>科目</th><th>错题</th><th>已懂</th></tr></thead>
+    <tbody>
+      {% for row in subject_rows %}
+        <tr>
+          <td>{{ row.subject.name }}</td>
+          <td>{{ row.total }}</td>
+          <td>{{ row.known }}</td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+
+<section class="panel">
+  <h3 class="panel-title"><span class="dot-p"></span>最近用户</h3>
+  <table class="table">
+    <thead><tr><th>用户</th><th>错题</th><th>试卷</th><th>角色</th></tr></thead>
+    <tbody>
+      {% for u in users %}
+        <tr>
+          <td>{{ u.profile.display_name|default:u.username }}</td>
+          <td>{{ u.mistake_total }}</td>
+          <td>{{ u.paper_total }}</td>
+          <td>
+            <form method="post" action="{% url 'notebook:manage_user_role' u.id %}" style="display:inline">
+              {% csrf_token %}
+              <button class="btn btn-sm" type="submit">{{ u.profile.get_role_display|default:"学生用户" }}</button>
+            </form>
+          </td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+
+<section class="panel">
+  <h3 class="panel-title"><span class="dot-p"></span>新增科目</h3>
+  <form method="post" action="{% url 'notebook:manage_subject_save' %}">
+    {% csrf_token %}
+    <div class="field">
+      <label for="name">科目名称</label>
+      <input class="input" id="name" name="name" placeholder="如：物理" required>
+    </div>
+    <div class="grid-2" style="margin-top:0">
+      <button class="btn btn-primary" type="submit">添加科目</button>
+      <a class="btn" href="/admin/notebook/subject/">去后台管理</a>
+    </div>
+  </form>
+</section>
+
+<section class="panel">
+  <h3 class="panel-title"><span class="dot-p"></span>最近错题</h3>
+  {% for m in latest %}
+    <div class="paper-row">
+      <span class="row-text">
+        <span class="name">{{ m.title }}</span>
+        <span class="meta">{{ m.owner.username }} · {{ m.subject.name }} · {{ m.get_status_display }}</span>
+      </span>
+    </div>
+  {% empty %}
+    <p class="small muted">暂无数据</p>
+  {% endfor %}
+</section>
+{% endblock %}

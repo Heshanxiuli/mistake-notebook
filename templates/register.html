@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block bodyclass %}no-tabbar{% endblock %}
+{% block title %}注册 · 错题整理{% endblock %}
+
+{% block content %}
+<div class="auth-wrap">
+  <div class="auth-logo"><svg class="ico"><use href="#i-sparkle"/></svg></div>
+  <h1 class="auth-title">创建账号</h1>
+  <p class="auth-sub">选好年级，科目会自动跟着变</p>
+
+  <div class="auth-card">
+    <form method="post">
+      {% csrf_token %}
+      <div class="field">
+        <label for="{{ form.username.id_for_label }}">账号</label>
+        {{ form.username }}{{ form.username.errors }}
+      </div>
+      <div class="field">
+        <label for="{{ form.nickname.id_for_label }}">昵称</label>
+        {{ form.nickname }}{{ form.nickname.errors }}
+      </div>
+      <div class="field">
+        <label for="{{ form.grade.id_for_label }}">年级</label>
+        {{ form.grade }}{{ form.grade.errors }}
+      </div>
+      <div class="field">
+        <label for="{{ form.school.id_for_label }}">学校（选填）</label>
+        {{ form.school }}{{ form.school.errors }}
+      </div>
+      <div class="field">
+        <label for="{{ form.password1.id_for_label }}">密码</label>
+        {{ form.password1 }}{{ form.password1.errors }}
+      </div>
+      <div class="field">
+        <label for="{{ form.password2.id_for_label }}">确认密码</label>
+        {{ form.password2 }}{{ form.password2.errors }}
+      </div>
+      {{ form.non_field_errors }}
+      <button class="btn btn-primary btn-block" type="submit">注册并进入</button>
+    </form>
+  </div>
+
+  <p class="auth-foot">已经有账号了？<a href="{% url 'notebook:login' %}">去登录</a></p>
+</div>
+{% endblock %}
+
+{% block tabbar %}{% endblock %}

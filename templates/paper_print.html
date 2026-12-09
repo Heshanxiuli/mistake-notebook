@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% block bodyclass %}no-tabbar{% endblock %}
+{% block title %}打印预览 · {{ paper.title }}{% endblock %}
+
+{% block header %}
+<header class="appbar center">
+  <a class="back" href="{% url 'notebook:documents' %}" aria-label="返回">
+    <svg class="ico"><use href="#i-back"/></svg>
+  </a>
+  <h2 class="appbar-title">打印预览</h2>
+  <form method="post" action="{% url 'notebook:paper_delete' paper.pk %}" style="margin-left:auto">
+    {% csrf_token %}
+    <button class="icon-btn danger" type="submit" aria-label="删除试卷"
+            onclick="return confirm('删除这份试卷？')">
+      <svg class="ico"><use href="#i-trash"/></svg>
+    </button>
+  </form>
+</header>
+{% endblock %}
+
+{% block content %}
+<form class="paper-name" method="post" id="name-form">
+  {% csrf_token %}
+  <span class="name-label">套组卷默认名字（双击可修改）</span>
+  <input type="text" name="title" value="{{ paper.title }}" maxlength="60"
+         placeholder="如：2026-12-09_第一套" aria-label="试卷名称">
+</form>
+
+<div class="preview-sheet">
+  <h3 class="sheet-title">{{ paper.title }}</h3>
+  <p class="sheet-sub">
+    {{ paper.subject.name|default:"综合" }} · 共 {{ items|length }} 道题 · {{ today|date:"Y-m-d" }} 生成
+  </p>
+
+  {% for item in items %}
+    <div class="sheet-item">
+      <span class="no">{{ forloop.counter }}.</span>{{ item.stem }}
+      {% if item.image %}<br><img src="{{ item.image.url }}" alt="第 {{ forloop.counter }} 题">{% endif %}
+    </div>
+  {% empty %}
+    <p class="small muted" style="text-align:center;padding:60px 0;">这份试卷还没有题目</p>
+  {% endfor %}
+</div>
+
+<div class="grid-2">
+  <a class="btn" href="?order={% if order == 'difficulty' %}order{% else %}difficulty{% endif %}&format={{ fmt }}">
+    <svg class="ico"><use href="#i-sort"/></svg>
+    {% if order == 'difficulty' %}按加入顺序{% else %}题型排序{% endif %}
+  </a>
+  <a class="btn" href="?order={{ order }}&format={% if fmt == 'word' %}txt{% else %}word{% endif %}">
+    <svg class="ico"><use href="#i-format"/></svg>
+    格式：{% if fmt == 'word' %}Word{% else %}文本{% endif %}
+  </a>
+  <a class="btn" href="{% url 'notebook:paper_export' paper.pk %}?format={{ fmt }}">
+    <svg class="ico"><use href="#i-export"/></svg>
+    导出到文档
+  </a>
+  <button class="btn" type="button" id="share-btn" data-title="{{ paper.title }}">
+    <svg class="ico"><use href="#i-share"/></svg>
+    分享到第三方
+  </button>
+</div>
+
+<p class="small muted" style="text-align:center;margin:14px 0 0;">
+  默认 Word，可切换成纯文本导出；导出的卷子会留在「文档」页
+</p>
+{% endblock %}
+
+{% block tabbar %}{% endblock %}

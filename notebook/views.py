@@ -1,0 +1,585 @@
+"""视图层：按墨刀原型实现的四个主页面 + 错题录入 / 详情 / 组卷 / 打印导出 + 管理端。
+
+页面与原型画板的对应关系：
+    首页        首页（问候语 + 错题录入/导出打印 + 各科资料 + 科目卡）
+    错题本      错题本（科目列表）
+    错题打印    某科目下的错题，按日期分组
+    错题详情    单条错题：图片、来源标签、掌握程度、参考答案
+    选集组卷    错题打印页的「选题组卷」模式：全选 / 按日期选 / 单题选
+    打印预览    套卷命名、题型排序、格式选择、导出到文档
+"""
+
+from datetime import timedelta
+from functools import wraps
+from urllib.parse import quote
+
+from django.contrib import messages
+from django.contrib.auth import login, logout
+from django.contrib.auth.decorators import login_required
+from django.contrib.auth.models import User
+from django.db.models import Count, ProtectedError
+from django.http import HttpResponse, JsonResponse
+from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
+from django.utils import timezone
+from django.views.decorators.http import require_POST
+
+from .export import ordered_mistakes, paper_to_text, paper_to_word_html
+from .forms import LoginForm, MistakeQuickForm, ProfileForm, RegisterForm
+from .models import (
+    GRADE_CHOICES,
+    KnowledgeTag,
+    Mistake,
+    Paper,
+    Profile,
+    Subject,
+    grade_stage,
+)
+
+
+# ---------------------------------------------------------------- 工具函数
+def get_profile(user):
+    profile, _ = Profile.objects.get_or_create(user=user)
+    return profile
+
+
+def visible_subjects(user):
+    """按当前年级的学段决定显示哪些科目：小学只有语数英，初高中再加物化生政史地。"""
+    profile = get_profile(user)
+    stage = grade_stage(profile.grade)
+    qs = Subject.objects.all()
+    if stage == "primary":
+        qs = qs.filter(stage="common")
+    out = []
+    for subject in qs:
+        subject.user_count = user.mistakes.filter(subject=subject).count()
+        out.append(subject)
+    return out
+
+
+def group_by_date(mistakes):
+    """按录入日期分组：[{date, items}]，最新日期在前。"""
+    groups = []
+    index = {}
+    for item in mistakes:
+        day = timezone.localtime(item.created_at).strftime("%Y-%m-%d")
+        if day not in index:
+            index[day] = {"date": day, "items": []}
+            groups.append(index[day])
+        index[day]["items"].append(item)
+    return groups
+
+
+def user_stats(user):
+    qs = user.mistakes.all()
+    week_ago = timezone.now() - timedelta(days=7)
+    total = qs.count()
+    known = qs.filter(status="known").count()
+    return {
+        "total": total,
+        "week": qs.filter(created_at__gte=week_ago).count(),
+        "vague": qs.filter(status="vague").count(),
+        "error": qs.filter(status="error").count(),
+        "known": known,
+        "rate": round(known * 100 / total) if total else 0,
+        "papers": user.papers.count(),
+    }
+
+
+def manager_required(view_func):
+    """仅管理员（角色 admin 或超级用户）可访问。"""
+
+    @wraps(view_func)
+    def wrapper(request, *args, **kwargs):
+        profile = getattr(request.user, "profile", None)
+        if not (request.user.is_authenticated and profile and profile.is_manager):
+            messages.error(request, "该页面仅管理员可访问")
+            return redirect("notebook:home")
+        return view_func(request, *args, **kwargs)
+
+    return wrapper
+
+
+def safe_download_name(name: str, ext: str) -> str:
+    clean = "".join(c for c in name if c not in '\\/:*?"<>|').strip() or "错题卷"
+    return f"{clean}.{ext}"
+
+
+# ---------------------------------------------------------------- 首页
+@login_required
+def home(request):
+    profile = get_profile(request.user)
+    return render(
+        request,
+        "home.html",
+        {
+            "active_tab": "home",
+            "subjects": visible_subjects(request.user),
+            "grade": profile.grade,
+            "grades": GRADE_CHOICES,
+            "total": request.user.mistakes.count(),
+        },
+    )
+
+
+@login_required
+@require_POST
+def grade_save(request):
+    """首页 / 错题本右上角的「选择年级」，写入档案后所有页面同步。"""
+    grade = request.POST.get("grade", "")
+    valid = [g for g, _ in GRADE_CHOICES]
+    if grade in valid:
+        profile = get_profile(request.user)
+        profile.grade = grade
+        profile.save(update_fields=["grade"])
+        messages.success(request, f"当前年级：{grade}")
+    return redirect(request.META.get("HTTP_REFERER") or reverse("notebook:home"))
+
+
+# ---------------------------------------------------------------- 错题本
+@login_required
+def notebook(request):
+    subjects = visible_subjects(request.user)
+    return render(
+        request,
+        "notebook.html",
+        {
+            "active_tab": "notebook",
+            "subjects": subjects,
+            "grade": get_profile(request.user).grade,
+            "grades": GRADE_CHOICES,
+            "total": request.user.mistakes.count(),
+        },
+    )
+
+
+@login_required
+def subject_detail(request, subject_id):
+    """错题打印：某科目错题按日期分组；?mode=select 进入选题组卷。"""
+    subject = get_object_or_404(Subject, pk=subject_id)
+    qs = (
+        request.user.mistakes.filter(subject=subject)
+        .prefetch_related("tags")
+        .order_by("-created_at")
+    )
+    groups = group_by_date(qs)
+    return render(
+        request,
+        "subject_detail.html",
+        {
+            "active_tab": "notebook",
+            "subject": subject,
+            "groups": groups,
+            "count": qs.count(),
+            "mode": request.GET.get("mode", "print"),
+        },
+    )
+
+
+@login_required
+def mistake_detail(request, pk):
+    """错题详情：图片 + 来源标签 + 掌握程度 + 参考答案，可就地保存。"""
+    mistake = get_object_or_404(
+        Mistake.objects.select_related("subject").prefetch_related("tags"),
+        pk=pk,
+        owner=request.user,
+    )
+    if request.method == "POST":
+        mistake.stem = request.POST.get("stem", mistake.stem).strip() or mistake.stem
+        mistake.title = (request.POST.get("stem", "").strip() or mistake.title)[:80]
+        mistake.answer = request.POST.get("answer", "").strip()
+        status = request.POST.get("status", "")
+        if status in dict(Mistake._meta.get_field("status").choices):
+            mistake.status = status
+        if request.FILES.get("image"):
+            mistake.image = request.FILES["image"]
+        mistake.save()
+        tag_ids = [int(i) for i in request.POST.getlist("tags") if i.isdigit()]
+        new_tag = request.POST.get("new_tag", "").strip()[:30]
+        if new_tag:
+            tag, _ = KnowledgeTag.objects.get_or_create(name=new_tag)
+            if tag.id not in tag_ids:
+                tag_ids.append(tag.id)
+        mistake.tags.set(KnowledgeTag.objects.filter(id__in=tag_ids))
+        messages.success(request, "错题已保存")
+        return redirect("notebook:mistake_detail", pk=mistake.pk)
+
+    return render(
+        request,
+        "mistake_detail.html",
+        {
+            "active_tab": "notebook",
+            "mistake": mistake,
+            "tags": KnowledgeTag.objects.all(),
+            "tag_ids": set(mistake.tags.values_list("id", flat=True)),
+            "statuses": Mistake._meta.get_field("status").choices,
+        },
+    )
+
+
+@login_required
+def mistake_create(request):
+    """错题录入：拍照 / 相册导入 → 选科目年级 → 填答案 → 确认。"""
+    profile = get_profile(request.user)
+    subjects = visible_subjects(request.user)
+    done = None
+    if request.method == "POST":
+        form = MistakeQuickForm(request.POST, request.FILES)
+        if form.is_valid():
+            mistake = form.save(commit=False)
+            mistake.owner = request.user
+            mistake.grade = profile.grade
+            mistake.status = "vague"
+            if not mistake.title:
+                mistake.title = (mistake.stem or "拍照录入的错题")[:80]
+            mistake.save()
+            form.save_tags(mistake)
+            done = mistake
+            messages.success(request, "错题已收录")
+        else:
+            messages.error(request, "还差一点：选科目，或者上传图片/写题干")
+    else:
+        form = MistakeQuickForm(
+            initial={"subject": subjects[0].pk if subjects else None}
+        )
+
+    return render(
+        request,
+        "mistake_create.html",
+        {
+            "active_tab": "home",
+            "form": form,
+            "done": done,
+            "subjects": subjects,
+            "grade": profile.grade,
+            "grades": GRADE_CHOICES,
+        },
+    )
+
+
+@login_required
+@require_POST
+def mistake_delete(request, pk):
+    mistake = get_object_or_404(Mistake, pk=pk, owner=request.user)
+    subject_id = mistake.subject_id
+    mistake.delete()
+    messages.success(request, "这条错题已删除")
+    return redirect("notebook:subject_detail", subject_id=subject_id)
+
+
+@login_required
+@require_POST
+def tag_add(request):
+    """错题详情里的「+」：新建来源标签并挂到当前错题上。"""
+    name = request.POST.get("name", "").strip()[:30]
+    mistake_id = request.POST.get("mistake_id", "")
+    if name:
+        tag, _ = KnowledgeTag.objects.get_or_create(name=name)
+        if mistake_id.isdigit():
+            mistake = Mistake.objects.filter(pk=mistake_id, owner=request.user).first()
+            if mistake:
+                mistake.tags.add(tag)
+        messages.success(request, f"已添加标签「{name}」")
+    return redirect(request.META.get("HTTP_REFERER") or reverse("notebook:home"))
+
+
+@login_required
+@require_POST
+def tag_delete(request, pk):
+    """长按删除标签（前端长按后提交到这里）。"""
+    tag = get_object_or_404(KnowledgeTag, pk=pk)
+    tag.delete()
+    messages.success(request, "标签已删除")
+    return redirect(request.META.get("HTTP_REFERER") or reverse("notebook:home"))
+
+
+# ---------------------------------------------------------------- 文档 / 试卷
+@login_required
+def documents(request):
+    papers = (
+        request.user.papers.select_related("subject")
+        .annotate(item_count=Count("mistakes"))
+        .order_by("-created_at")
+    )
+    subject_folders = []
+    for subject in visible_subjects(request.user):
+        subject_folders.append(
+            {
+                "subject": subject,
+                "papers": [p for p in papers if p.subject_id == subject.id],
+                "paper_count": len([p for p in papers if p.subject_id == subject.id]),
+            }
+        )
+    return render(
+        request,
+        "documents.html",
+        {
+            "active_tab": "documents",
+            "papers": papers,
+            "subject_folders": subject_folders,
+            "grade": get_profile(request.user).grade,
+            "grades": GRADE_CHOICES,
+            "paper_total": papers.count(),
+        },
+    )
+
+
+@login_required
+@require_POST
+def paper_create(request):
+    """选题组卷页点「生成错题练习」：把勾选的错题打成一卷，直接进打印预览。"""
+    ids = [int(i) for i in request.POST.getlist("ids") if i.isdigit()]
+    mistakes = list(
+        Mistake.objects.filter(id__in=ids, owner=request.user).select_related("subject")
+    )
+    if not mistakes:
+        messages.warning(request, "还没选错题，先点题目左边的「+」")
+        return redirect(request.META.get("HTTP_REFERER") or reverse("notebook:notebook"))
+
+    today = timezone.localtime()
+    paper = Paper.objects.create(
+        owner=request.user,
+        title=f"{today:%Y-%m-%d}_第一套",
+        subject=mistakes[0].subject,
+        note=f"{len(mistakes)} 道错题",
+    )
+    paper.mistakes.set(mistakes)
+    messages.success(request, f"已生成《{paper.title}》，共 {len(mistakes)} 道题")
+    return redirect("notebook:paper_print", pk=paper.pk)
+
+
+@login_required
+def paper_print(request, pk):
+    """打印预览：套卷命名（双击可改）、题型排序、格式选择、导出。"""
+    paper = get_object_or_404(
+        Paper.objects.select_related("subject"), pk=pk, owner=request.user
+    )
+    if request.method == "POST":
+        title = request.POST.get("title", "").strip()[:60]
+        if title:
+            paper.title = title
+            paper.save(update_fields=["title"])
+            messages.success(request, "试卷名称已更新")
+        return redirect("notebook:paper_print", pk=paper.pk)
+
+    items = ordered_mistakes(paper)
+    order = request.GET.get("order", "order")
+    if order == "difficulty":
+        items = sorted(items, key=lambda m: -m.difficulty)
+    elif order == "type":
+        items = sorted(items, key=lambda m: (m.subject.sort, -m.difficulty))
+    return render(
+        request,
+        "paper_print.html",
+        {
+            "active_tab": "documents",
+            "paper": paper,
+            "items": items,
+            "order": order,
+            "today": timezone.localtime(),
+            "fmt": request.GET.get("format", "word"),
+        },
+    )
+
+
+@login_required
+def paper_export(request, pk):
+    """导出 Word / 纯文本。"""
+    paper = get_object_or_404(
+        Paper.objects.select_related("subject"), pk=pk, owner=request.user
+    )
+    fmt = request.GET.get("format", "word")
+    paper.export_count += 1
+    paper.save(update_fields=["export_count"])
+
+    if fmt == "txt":
+        content = paper_to_text(paper)
+        resp = HttpResponse(content, content_type="text/plain; charset=utf-8")
+        filename = safe_download_name(paper.title, "txt")
+    else:
+        content = paper_to_word_html(paper)
+        resp = HttpResponse(content, content_type="application/msword; charset=utf-8")
+        filename = safe_download_name(paper.title, "doc")
+
+    ext = filename.rsplit(".", 1)[1]
+    resp["Content-Disposition"] = (
+        f"attachment; filename=paper.{ext}; filename*=UTF-8''{quote(filename)}"
+    )
+    return resp
+
+
+@login_required
+@require_POST
+def paper_delete(request, pk):
+    paper = get_object_or_404(Paper, pk=pk, owner=request.user)
+    paper.delete()
+    messages.success(request, "试卷已删除")
+    return redirect("notebook:documents")
+
+
+# ---------------------------------------------------------------- 我的
+@login_required
+def mine(request):
+    """我的：头像 / 昵称、云空间、关于、联系客服、投诉与疑问、其他设置。"""
+    profile = get_profile(request.user)
+    if request.method == "POST":
+        form = ProfileForm(request.POST, request.FILES, instance=profile)
+        if form.is_valid():
+            form.save()
+            messages.success(request, "资料已更新")
+            return redirect("notebook:mine")
+        messages.error(request, "保存失败，请检查填写内容")
+    else:
+        form = ProfileForm(instance=profile)
+
+    return render(
+        request,
+        "mine.html",
+        {
+            "active_tab": "mine",
+            "profile": profile,
+            "form": form,
+            "grades": GRADE_CHOICES,
+            "stats": user_stats(request.user),
+        },
+    )
+
+
+# ---------------------------------------------------------------- 登录 / 注册 / 关于
+def login_view(request):
+    if request.user.is_authenticated:
+        return redirect("notebook:home")
+    if request.method == "POST":
+        form = LoginForm(request, data=request.POST)
+        if form.is_valid():
+            login(request, form.get_user())
+            messages.success(request, "欢迎回来")
+            return redirect(request.GET.get("next") or "notebook:home")
+        messages.error(request, "账号或密码不对")
+    else:
+        form = LoginForm(request)
+    return render(request, "login.html", {"form": form})
+
+
+@require_POST
+def logout_view(request):
+    logout(request)
+    return redirect("notebook:login")
+
+
+def register(request):
+    if request.user.is_authenticated:
+        return redirect("notebook:home")
+    if request.method == "POST":
+        form = RegisterForm(request.POST)
+        if form.is_valid():
+            user = form.save()
+            login(request, user)
+            messages.success(request, "注册成功，先录第一道错题吧")
+            return redirect("notebook:home")
+        messages.error(request, "注册信息有问题，请按提示修改")
+    else:
+        form = RegisterForm()
+    return render(request, "register.html", {"form": form})
+
+
+def about(request):
+    return render(request, "about.html", {"active_tab": "mine"})
+
+
+# ---------------------------------------------------------------- 管理端
+@login_required
+@manager_required
+def manage_dashboard(request):
+    all_mistakes = Mistake.objects.select_related("owner", "subject")
+    total = all_mistakes.count()
+    subject_rows = []
+    for subject in Subject.objects.all():
+        subject_rows.append(
+            {
+                "subject": subject,
+                "total": all_mistakes.filter(subject=subject).count(),
+                "known": all_mistakes.filter(subject=subject, status="known").count(),
+            }
+        )
+    users = (
+        User.objects.select_related("profile")
+        .annotate(
+            mistake_total=Count("mistakes", distinct=True),
+            paper_total=Count("papers", distinct=True),
+        )
+        .order_by("-date_joined")[:20]
+    )
+    return render(
+        request,
+        "manage_dashboard.html",
+        {
+            "active_tab": "mine",
+            "total_users": User.objects.count(),
+            "total_mistakes": total,
+            "total_papers": Paper.objects.count(),
+            "total_subjects": Subject.objects.count(),
+            "known_rate": round(
+                all_mistakes.filter(status="known").count() * 100 / total
+            )
+            if total
+            else 0,
+            "subject_rows": subject_rows,
+            "users": users,
+            "latest": all_mistakes[:8],
+            "colors": ["#A78BFA", "#F0663F", "#2FA97A", "#F2A93B", "#8B5CF6"],
+        },
+    )
+
+
+@login_required
+@manager_required
+@require_POST
+def manage_subject_save(request):
+    name = request.POST.get("name", "").strip()
+    if not name:
+        messages.error(request, "科目名称不能为空")
+        return redirect("notebook:manage")
+    obj, created = Subject.objects.get_or_create(
+        name=name,
+        defaults={
+            "color": request.POST.get("color", "#A78BFA"),
+            "icon": request.POST.get("icon", "📘") or "📘",
+        },
+    )
+    messages.success(request, f"科目「{obj.name}」已{'新增' if created else '存在'}")
+    return redirect("notebook:manage")
+
+
+@login_required
+@manager_required
+@require_POST
+def manage_subject_delete(request, pk):
+    subject = get_object_or_404(Subject, pk=pk)
+    try:
+        subject.delete()
+        messages.success(request, "科目已删除")
+    except ProtectedError:
+        messages.error(request, "该科目下还有错题，先转移或删除错题再删科目")
+    return redirect("notebook:manage")
+
+
+@login_required
+@manager_required
+@require_POST
+def manage_user_role(request, pk):
+    user = get_object_or_404(User, pk=pk)
+    if user.is_superuser:
+        messages.warning(request, "超级管理员的角色不能在这里修改")
+        return redirect("notebook:manage")
+    profile, _ = Profile.objects.get_or_create(user=user)
+    profile.role = "student" if profile.role == "admin" else "admin"
+    profile.save(update_fields=["role"])
+    messages.success(request, f"{profile.display_name} 现在是「{profile.get_role_display()}」")
+    return redirect("notebook:manage")
+
+
+# ---------------------------------------------------------------- 轻量 JSON 接口（自测用）
+@login_required
+def quick_stats(request):
+    return JsonResponse(user_stats(request.user))

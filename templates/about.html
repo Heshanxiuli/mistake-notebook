@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block bodyclass %}no-tabbar{% endblock %}
+{% block title %}关于 · 错题整理{% endblock %}
+
+{% block header %}
+<header class="appbar">
+  <a class="back" href="{% url 'notebook:mine' %}" aria-label="返回">
+    <svg class="ico"><use href="#i-back"/></svg>
+  </a>
+  <h2 class="appbar-title">关于</h2>
+  <span style="width:34px"></span>
+</header>
+{% endblock %}
+
+{% block content %}
+<div class="panel">
+  <h3 class="panel-title"><span class="dot-p"></span>关于这个工具</h3>
+  <p class="small" style="color:var(--ink-2);line-height:1.8;margin:0;">
+    错题整理与导出工具：拍照录入错题，按科目和日期归档，勾选几道题就能生成一份可打印、可导出的练习卷。
+    面向学生自用，不联网也能跑。
+  </p>
+  <p class="small muted" style="margin:12px 0 0;">版本 2.0 · Django 6 + SQLite + DRF</p>
+</div>
+
+<div class="panel" id="contact">
+  <h3 class="panel-title"><span class="dot-p"></span>联系客服</h3>
+  <div class="menu-card" style="margin:0;box-shadow:none;">
+    <div class="menu-row" style="cursor:default;">
+      <svg class="ico"><use href="#i-headset"/></svg>邮箱
+      <span class="tag">support@mistake.local</span>
+    </div>
+    <div class="menu-row" style="cursor:default;">
+      <svg class="ico"><use href="#i-info"/></svg>服务时间
+      <span class="tag">工作日 9:00–18:00</span>
+    </div>
+  </div>
+</div>
+
+<div class="panel" id="feedback">
+  <h3 class="panel-title"><span class="dot-p"></span>投诉与疑问</h3>
+  <p class="small" style="color:var(--ink-2);line-height:1.8;margin:0 0 14px;">
+    遇到图片传不上、导出乱码、试卷题目不对，把「时间 + 页面 + 你点了什么」写清楚发邮件，一般 1 个工作日内回复。
+  </p>
+  <a class="btn btn-ghost btn-block" href="mailto:support@mistake.local">写邮件反馈</a>
+</div>
+
+<p class="small muted" style="text-align:center;margin:18px 0 0;">© 2026 错题整理与导出工具</p>
+{% endblock %}
+
+{% block tabbar %}{% endblock %}

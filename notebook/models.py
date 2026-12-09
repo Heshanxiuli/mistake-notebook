@@ -1,0 +1,252 @@
+"""数据模型：科目、知识点、错题、错题卷、用户档案。
+
+关系设计：
+    用户(1) —— (n) 错题          一对多（Mistake.owner）
+    科目(1) —— (n) 错题          一对多（Mistake.subject）
+    科目(1) —— (n) 知识点        一对多（KnowledgeTag.subject）
+    错题(n) —— (n) 知识点        多对多（Mistake.tags）
+    错题卷(n) —— (n) 错题        多对多（Paper.mistakes）
+"""
+
+from django.conf import settings
+from django.db import models
+from django.urls import reverse
+
+# 原型批注：年级覆盖小学一年级到六年级、初一到初三、高一到高二，学期只有上/下
+_GRADE_NAMES = [
+    "一年级",
+    "二年级",
+    "三年级",
+    "四年级",
+    "五年级",
+    "六年级",
+    "初一",
+    "初二",
+    "初三",
+    "高一",
+    "高二",
+]
+GRADE_CHOICES = [(f"{g}{s}", f"{g}{s}") for g in _GRADE_NAMES for s in ("上学期", "下学期")]
+
+PRIMARY_GRADES = {"一年级", "二年级", "三年级", "四年级", "五年级", "六年级"}
+
+
+def grade_stage(grade):
+    """返回学段：primary（小学）或 senior（初中/高中）。"""
+    if not grade:
+        return "primary"
+    head = grade.replace("上学期", "").replace("下学期", "")
+    return "primary" if head in PRIMARY_GRADES else "senior"
+
+STATUS_CHOICES = [
+    ("vague", "略懂"),
+    ("known", "已懂"),
+    ("error", "易错"),
+]
+
+DIFFICULTY_CHOICES = [
+    (1, "★ 很基础"),
+    (2, "★★ 较基础"),
+    (3, "★★★ 中等"),
+    (4, "★★★★ 较难"),
+    (5, "★★★★★ 压轴"),
+]
+
+ROLE_CHOICES = [
+    ("student", "学生用户"),
+    ("admin", "管理员"),
+]
+
+
+class Subject(models.Model):
+    """科目：语文、数学、英语……错题按科目归档的第一层分类。"""
+
+    name = models.CharField("科目名称", max_length=20, unique=True)
+    color = models.CharField("主题色", max_length=7, default="#A78BFA")
+    icon = models.CharField("图标", max_length=8, default="📘")
+    sort = models.PositiveSmallIntegerField("排序", default=0)
+    # 小学只考语数英；初高中再加物化生政史地（对应原型批注②）
+    stage = models.CharField(
+        "适用学段",
+        max_length=10,
+        choices=[("common", "小学/初高中通用"), ("senior", "仅初高中")],
+        default="common",
+    )
+
+    class Meta:
+        verbose_name = "科目"
+        verbose_name_plural = "科目"
+        ordering = ["sort", "id"]
+
+    def __str__(self):
+        return self.name
+
+    @property
+    def mistake_count(self):
+        return self.mistakes.count()
+
+
+class KnowledgeTag(models.Model):
+    """来源标签：练习 / 课外辅导 / 学校作业……与错题多对多，可自定义添加。"""
+
+    name = models.CharField("标签名称", max_length=30)
+    subject = models.ForeignKey(
+        Subject,
+        verbose_name="所属科目",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="tags",
+    )
+
+    class Meta:
+        verbose_name = "来源标签"
+        verbose_name_plural = "来源标签"
+        ordering = ["name"]
+        constraints = [
+            models.UniqueConstraint(fields=["name", "subject"], name="uniq_tag_per_subject"),
+        ]
+
+    def __str__(self):
+        return self.name
+
+
+class Mistake(models.Model):
+    """一条错题：题干、图片、答案、解析、错误次数与掌握状态。"""
+
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        verbose_name="录入人",
+        on_delete=models.CASCADE,
+        related_name="mistakes",
+    )
+    subject = models.ForeignKey(
+        Subject,
+        verbose_name="科目",
+        on_delete=models.PROTECT,
+        related_name="mistakes",
+    )
+    tags = models.ManyToManyField(
+        KnowledgeTag,
+        verbose_name="来源标签",
+        blank=True,
+        related_name="mistakes",
+    )
+    title = models.CharField("题干摘要", max_length=80)
+    stem = models.TextField("完整题干")
+    answer = models.TextField("参考答案", blank=True)
+    analysis = models.TextField("解析", blank=True)
+    image = models.ImageField("题目图片", upload_to="mistakes/%Y/%m/", blank=True, null=True)
+    grade = models.CharField("年级", max_length=20, choices=GRADE_CHOICES, default="六年级上学期")
+    difficulty = models.PositiveSmallIntegerField("难度", choices=DIFFICULTY_CHOICES, default=3)
+    wrong_count = models.PositiveSmallIntegerField("错误次数", default=1)
+    status = models.CharField("掌握程度", max_length=12, choices=STATUS_CHOICES, default="vague")
+    source = models.CharField("题目来源", max_length=50, blank=True, help_text="如：第三单元测试卷")
+    created_at = models.DateTimeField("录入时间", auto_now_add=True)
+    updated_at = models.DateTimeField("更新时间", auto_now=True)
+
+    class Meta:
+        verbose_name = "错题"
+        verbose_name_plural = "错题"
+        ordering = ["-created_at"]
+        indexes = [
+            models.Index(fields=["owner", "status"]),
+            models.Index(fields=["subject", "-created_at"]),
+        ]
+
+    def __str__(self):
+        return f"[{self.subject}] {self.title}"
+
+    def get_absolute_url(self):
+        return reverse("notebook:mistake_detail", args=[self.pk])
+
+    @property
+    def status_color(self):
+        return {"vague": "#F2A93B", "known": "#2FA97A", "error": "#F0663F"}.get(self.status, "#A78BFA")
+
+    @property
+    def stars(self):
+        """难度星级，如 ★★★。"""
+        return "★" * self.difficulty
+
+    @property
+    def short_stem(self):
+        text = self.stem.strip().replace("\n", " ")
+        return text if len(text) <= 60 else text[:60] + "……"
+
+
+class Paper(models.Model):
+    """错题卷：把若干错题「试卷重组」成一张可打印/导出的卷子。"""
+
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        verbose_name="创建人",
+        on_delete=models.CASCADE,
+        related_name="papers",
+    )
+    title = models.CharField("试卷名称", max_length=60)
+    subject = models.ForeignKey(
+        Subject,
+        verbose_name="科目",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="papers",
+    )
+    note = models.CharField("备注", max_length=120, blank=True)
+    mistakes = models.ManyToManyField(
+        Mistake,
+        verbose_name="包含错题",
+        blank=True,
+        related_name="papers",
+    )
+    created_at = models.DateTimeField("创建时间", auto_now_add=True)
+    export_count = models.PositiveIntegerField("导出次数", default=0)
+
+    class Meta:
+        verbose_name = "错题卷"
+        verbose_name_plural = "错题卷"
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return self.title
+
+    def get_absolute_url(self):
+        return reverse("notebook:paper_print", args=[self.pk])
+
+    @property
+    def total_difficulty(self):
+        return sum(m.difficulty for m in self.mistakes.all())
+
+
+class Profile(models.Model):
+    """扩展用户档案：区分「学生用户」与「管理员」两种角色。"""
+
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL,
+        verbose_name="用户",
+        on_delete=models.CASCADE,
+        related_name="profile",
+    )
+    role = models.CharField("角色", max_length=10, choices=ROLE_CHOICES, default="student")
+    nickname = models.CharField("昵称", max_length=30, blank=True)
+    school = models.CharField("学校", max_length=60, blank=True)
+    grade = models.CharField("默认年级", max_length=20, choices=GRADE_CHOICES, default="六年级上学期")
+    avatar = models.ImageField("头像", upload_to="avatars/", blank=True, null=True)
+    created_at = models.DateTimeField("注册时间", auto_now_add=True)
+
+    class Meta:
+        verbose_name = "用户档案"
+        verbose_name_plural = "用户档案"
+
+    def __str__(self):
+        return f"{self.display_name}（{self.get_role_display()}）"
+
+    @property
+    def display_name(self):
+        return self.nickname or self.user.username
+
+    @property
+    def is_manager(self):
+        """超级管理员或角色为 admin 的用户进入管理端。"""
+        return self.role == "admin" or self.user.is_superuser

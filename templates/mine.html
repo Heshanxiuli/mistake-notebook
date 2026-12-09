@@ -1,0 +1,97 @@
+{% extends "base.html" %}
+{% block title %}我的 · 错题整理{% endblock %}
+
+{% block header %}
+<header class="appbar">
+  <h2 class="appbar-title">我的</h2>
+  <a class="appbar-action" href="#edit" data-open-edit>编辑资料</a>
+</header>
+{% endblock %}
+
+{% block content %}
+<div class="profile-card">
+  <div class="avatar">
+    {% if profile.avatar %}
+      <img src="{{ profile.avatar.url }}" alt="头像">
+    {% else %}
+      {{ profile.display_name|slice:":1" }}
+    {% endif %}
+  </div>
+  <div class="row-text">
+    <div class="profile-name">{{ profile.display_name }}</div>
+    <div class="profile-meta">{{ profile.grade }}{% if profile.school %} · {{ profile.school }}{% endif %}</div>
+  </div>
+  <a class="profile-edit" href="#edit" data-open-edit aria-label="编辑资料">
+    <svg class="ico"><use href="#i-edit"/></svg>
+  </a>
+</div>
+
+<div class="stat-strip">
+  <div><b>{{ stats.total }}</b><span>错题</span></div>
+  <div><b>{{ stats.papers }}</b><span>试卷</span></div>
+  <div><b>{{ stats.known }}</b><span>已懂</span></div>
+</div>
+
+<div class="menu-card">
+  <a class="menu-row" href="{% url 'notebook:documents' %}">
+    <svg class="ico"><use href="#i-cloud"/></svg>云空间
+    <span class="tag">{{ stats.papers }} 份试卷</span>
+    <span class="go"><svg class="ico"><use href="#i-next"/></svg></span>
+  </a>
+  <a class="menu-row" href="{% url 'notebook:about' %}">
+    <svg class="ico"><use href="#i-info"/></svg>关于
+    <span class="go"><svg class="ico"><use href="#i-next"/></svg></span>
+  </a>
+  <a class="menu-row" href="{% url 'notebook:about' %}#contact">
+    <svg class="ico"><use href="#i-headset"/></svg>联系客服
+    <span class="go"><svg class="ico"><use href="#i-next"/></svg></span>
+  </a>
+  <a class="menu-row" href="{% url 'notebook:about' %}#feedback">
+    <svg class="ico"><use href="#i-alert"/></svg>投诉与疑问
+    <span class="go"><svg class="ico"><use href="#i-next"/></svg></span>
+  </a>
+
+  <details class="menu-item" id="edit">
+    <summary class="menu-row">
+      <svg class="ico"><use href="#i-settings"/></svg>其他设置
+      <span class="tag">昵称 / 年级 / 头像</span>
+      <span class="go"><svg class="ico"><use href="#i-down"/></svg></span>
+    </summary>
+    <form method="post" enctype="multipart/form-data" class="edit-form">
+      {% csrf_token %}
+      <div class="field">
+        <label for="{{ form.nickname.id_for_label }}">昵称</label>
+        {{ form.nickname }}
+      </div>
+      <div class="field">
+        <label for="{{ form.grade.id_for_label }}">年级</label>
+        {{ form.grade }}
+      </div>
+      <div class="field">
+        <label for="{{ form.school.id_for_label }}">学校</label>
+        {{ form.school }}
+      </div>
+      <div class="field">
+        <label for="{{ form.avatar.id_for_label }}">头像</label>
+        {{ form.avatar }}
+      </div>
+      <button class="btn btn-primary btn-block" type="submit">保存资料</button>
+    </form>
+  </details>
+
+  {% if profile.is_manager %}
+    <a class="menu-row" href="{% url 'notebook:manage' %}">
+      <svg class="ico"><use href="#i-sparkle"/></svg>管理后台
+      <span class="go"><svg class="ico"><use href="#i-next"/></svg></span>
+    </a>
+  {% endif %}
+  <form method="post" action="{% url 'notebook:logout' %}">
+    {% csrf_token %}
+    <button class="menu-row" type="submit">
+      <svg class="ico"><use href="#i-logout"/></svg>退出登录
+    </button>
+  </form>
+</div>
+
+<p class="small muted" style="text-align:center;margin:20px 0 0;">错题整理与导出工具 v2.0</p>
+{% endblock %}

@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block title %}文档 · 错题整理{% endblock %}
+
+{% block header %}
+<header class="appbar">
+  <h2 class="appbar-title">文档</h2>
+  <a class="appbar-action" href="{% url 'notebook:notebook' %}" aria-label="新建试卷">
+    <svg class="ico" style="width:22px;height:22px;"><use href="#i-plus"/></svg>
+  </a>
+</header>
+{% endblock %}
+
+{% block content %}
+<div class="section-head" style="margin:2px 0 14px;">
+  <span class="label-pill">当前显示 {{ grade }}</span>
+  <span class="section-more">{{ paper_total }} 份试卷</span>
+</div>
+
+<div class="folder">
+  <span class="folder-icon"><svg class="ico"><use href="#i-doc"/></svg></span>
+  <span class="row-text">
+    <span class="folder-name">试卷</span>
+    <span class="folder-meta">选题组卷生成的练习卷都收在这里</span>
+  </span>
+  <span class="row-go"><svg class="ico"><use href="#i-next"/></svg></span>
+</div>
+
+{% if papers %}
+  <section class="panel" style="margin-top:14px;padding:4px 14px;">
+    {% for paper in papers %}
+      <a class="paper-row" href="{% url 'notebook:paper_print' paper.id %}">
+        <span class="folder-icon" style="width:38px;height:38px;border-radius:11px;">
+          <svg class="ico" style="width:19px;height:19px;"><use href="#i-print"/></svg>
+        </span>
+        <span class="row-text">
+          <span class="name">{{ paper.title }}</span>
+          <span class="meta">
+            {{ paper.subject.name|default:"综合" }} · {{ paper.item_count }} 道题 ·
+            {{ paper.created_at|date:"m-d H:i" }}
+          </span>
+        </span>
+        <span class="row-go"><svg class="ico"><use href="#i-next"/></svg></span>
+      </a>
+    {% endfor %}
+  </section>
+{% else %}
+  <div class="empty">
+    <svg class="ico"><use href="#i-print"/></svg>
+    <p>还没有试卷<br>去错题本里选几道题，生成第一份练习卷</p>
+    <a class="btn btn-primary" href="{% url 'notebook:notebook' %}">去选题组卷</a>
+  </div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% block bodyclass %}no-tabbar{% endblock %}
+{% block title %}错题录入 · 错题整理{% endblock %}
+
+{% block header %}
+<header class="appbar center">
+  <a class="back" href="{% url 'notebook:home' %}" aria-label="返回">
+    <svg class="ico"><use href="#i-back"/></svg>
+  </a>
+  <h2 class="appbar-title">错题录入</h2>
+  <span style="width:34px"></span>
+</header>
+{% endblock %}
+
+{% block content %}
+{% if done %}
+  <div class="panel" style="text-align:center;padding:32px 20px;">
+    <div class="auth-logo" style="margin:0 auto 16px;">
+      <svg class="ico"><use href="#i-check"/></svg>
+    </div>
+    <h2 style="margin:0 0 6px;font-size:19px;">错题已收录</h2>
+    <p class="small muted" style="margin:0 0 4px;">
+      {{ done.subject.name }} · {{ done.created_at|date:"m 月 d 日 H:i" }}
+    </p>
+    <p class="small muted" style="margin:0 0 20px;">掌握程度默认「略懂」，随时可以改</p>
+    <div class="grid-2">
+      <a class="btn btn-ghost" href="{% url 'notebook:subject_detail' done.subject.id %}">看这道错题</a>
+      <a class="btn btn-primary" href="{% url 'notebook:mistake_create' %}">再录一道</a>
+    </div>
+  </div>
+{% else %}
+  <form method="post" enctype="multipart/form-data" id="create-form">
+    {% csrf_token %}
+
+    <label class="upload-box" for="id_image">
+      <svg class="ico"><use href="#i-camera"/></svg>
+      <strong>拍错题 / 相册导入</strong>
+      <span>{{ form.image }}</span>
+      <img id="upload-preview" alt="" hidden>
+    </label>
+
+    <p class="quick-tip">
+      <svg class="ico"><use href="#i-sparkle"/></svg>
+      图片会原样存下来，打印时一起带上；也可以直接手写题干
+    </p>
+
+    <div class="detail-label">选择科目</div>
+    <div class="chips">
+      {% with cur=form.subject.value|stringformat:"s" %}
+        {% for subject in subjects %}
+          <label class="chip {% if cur == subject.id|stringformat:'s' %}on{% endif %}">
+            <input type="radio" name="subject" value="{{ subject.id }}"
+                   {% if cur == subject.id|stringformat:'s' %}checked{% endif %}>
+            {{ subject.name }}
+          </label>
+        {% endfor %}
+      {% endwith %}
+    </div>
+
+    <div class="detail-label">
+      题干与答案
+      <span class="label-pill" style="font-size:11px;padding:4px 10px;">{{ grade }}</span>
+    </div>
+    {{ form.stem }}
+    <div style="height:10px"></div>
+    {{ form.answer }}
+
+    {{ form.non_field_errors }}
+    {% for field in form %}
+      {% if field.errors %}<ul class="errorlist"><li>{{ field.label }}：{{ field.errors.0 }}</li></ul>{% endif %}
+    {% endfor %}
+  </form>
+
+  <div class="float-bar no-tab">
+    <a class="btn btn-sm" href="{% url 'notebook:home' %}">取消</a>
+    <button class="btn btn-primary" type="submit" form="create-form">
+      <svg class="ico"><use href="#i-check"/></svg>
+      确认
+    </button>
+  </div>
+{% endif %}
+{% endblock %}
+
+{% block tabbar %}{% endblock %}

@@ -1,0 +1,247 @@
+"""自动化测试：覆盖登录注册、页面渲染、拍照录入、标签编辑、组卷导出、接口与权限。
+
+运行：python manage.py test
+"""
+
+import base64
+
+from django.contrib.auth.models import User
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import TestCase
+from django.urls import reverse
+
+from .models import KnowledgeTag, Mistake, Paper, Subject
+
+PNG_1PX = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+)
+
+
+class BaseSetUp(TestCase):
+    def setUp(self):
+        self.subject = Subject.objects.create(name="数学", color="#8B5CF6", icon="📐")
+        self.english = Subject.objects.create(name="英语", color="#7C3AED", icon="🔤", sort=3)
+        self.physics = Subject.objects.create(
+            name="物理", color="#A78BFA", icon="🧲", sort=4, stage="senior"
+        )
+        self.tag = KnowledgeTag.objects.create(name="练习")
+        self.user = User.objects.create_user(username="stu", password="pass12345678")
+        self.admin = User.objects.create_user(username="boss", password="pass12345678")
+        profile = self.admin.profile
+        profile.role = "admin"
+        profile.save()
+
+    def login(self, user=None):
+        self.client.login(username=(user or self.user).username, password="pass12345678")
+
+    def make_mistake(self, **kwargs):
+        data = {
+            "owner": self.user,
+            "subject": self.subject,
+            "title": "分数除法应用题",
+            "stem": "一根绳子剪去 1/4 后还剩 9 米，原长多少米？",
+            "answer": "12 米",
+            "analysis": "单位 1 是全长",
+        }
+        data.update(kwargs)
+        return Mistake.objects.create(**data)
+
+
+class AuthTests(BaseSetUp):
+    def test_anonymous_redirected_to_login(self):
+        resp = self.client.get(reverse("notebook:home"))
+        self.assertEqual(resp.status_code, 302)
+        self.assertIn("/login/", resp["Location"])
+
+    def test_register_creates_profile(self):
+        resp = self.client.post(
+            reverse("notebook:register"),
+            {
+                "username": "newbie",
+                "nickname": "小新",
+                "grade": "六年级上学期",
+                "school": "实验小学",
+                "password1": "Zx!20251209",
+                "password2": "Zx!20251209",
+            },
+            follow=True,
+        )
+        self.assertEqual(resp.status_code, 200)
+        user = User.objects.get(username="newbie")
+        self.assertEqual(user.profile.nickname, "小新")
+        self.assertEqual(user.profile.role, "student")
+
+    def test_login_page_renders(self):
+        resp = self.client.get(reverse("notebook:login"))
+        self.assertContains(resp, "错题整理")
+
+
+class PageTests(BaseSetUp):
+    def test_all_main_pages_ok(self):
+        self.login()
+        for name in ["home", "notebook", "documents", "mine", "about", "mistake_create"]:
+            with self.subTest(page=name):
+                self.assertEqual(self.client.get(reverse(f"notebook:{name}")).status_code, 200)
+
+    def test_subject_and_detail_pages_ok(self):
+        self.login()
+        m = self.make_mistake()
+        self.assertEqual(
+            self.client.get(reverse("notebook:subject_detail", args=[self.subject.pk])).status_code,
+            200,
+        )
+        self.assertEqual(
+            self.client.get(reverse("notebook:mistake_detail", args=[m.pk])).status_code, 200
+        )
+        resp = self.client.get(reverse("notebook:subject_detail", args=[self.subject.pk]), {"mode": "select"})
+        self.assertContains(resp, "请选择错题")
+
+    def test_cannot_open_other_users_mistake(self):
+        m = self.make_mistake()
+        other = User.objects.create_user(username="other", password="pass12345678")
+        self.login(other)
+        resp = self.client.get(reverse("notebook:mistake_detail", args=[m.pk]))
+        self.assertEqual(resp.status_code, 404)
+
+    def test_manager_page_denied_for_student(self):
+        self.login()
+        resp = self.client.get(reverse("notebook:manage"), follow=True)
+        self.assertContains(resp, "仅管理员可访问")
+
+    def test_manager_page_ok_for_admin(self):
+        self.login(self.admin)
+        self.assertEqual(self.client.get(reverse("notebook:manage")).status_code, 200)
+
+
+class GradeAndSubjectTests(BaseSetUp):
+    def test_primary_student_only_sees_three_subjects(self):
+        self.login()
+        resp = self.client.get(reverse("notebook:home"))
+        self.assertContains(resp, "数学")
+        self.assertNotContains(resp, "物理")
+
+    def test_senior_student_sees_physics(self):
+        self.login()
+        profile = self.user.profile
+        profile.grade = "初二上学期"
+        profile.save()
+        resp = self.client.get(reverse("notebook:home"))
+        self.assertContains(resp, "物理")
+
+    def test_grade_save_updates_profile(self):
+        self.login()
+        self.client.post(reverse("notebook:grade_save"), {"grade": "五年级下学期"})
+        self.user.profile.refresh_from_db()
+        self.assertEqual(self.user.profile.grade, "五年级下学期")
+
+
+class UploadAndCrudTests(BaseSetUp):
+    def test_create_mistake_with_image(self):
+        self.login()
+        image = SimpleUploadedFile("q.png", PNG_1PX, content_type="image/png")
+        resp = self.client.post(
+            reverse("notebook:mistake_create"),
+            {"subject": self.subject.pk, "image": image, "answer": "36"},
+            follow=True,
+        )
+        self.assertEqual(resp.status_code, 200)
+        m = Mistake.objects.get()
+        self.assertTrue(m.image.name.endswith(".png"), m.image.name)
+        self.assertEqual(m.status, "vague")
+
+    def test_create_requires_image_or_stem(self):
+        self.login()
+        resp = self.client.post(reverse("notebook:mistake_create"), {"subject": self.subject.pk})
+        self.assertEqual(Mistake.objects.count(), 0)
+        self.assertContains(resp, "还差一点")
+
+    def test_detail_edit_saves_status_and_new_tag(self):
+        self.login()
+        m = self.make_mistake()
+        resp = self.client.post(
+            reverse("notebook:mistake_detail", args=[m.pk]),
+            {"stem": m.stem, "answer": "12 米", "status": "known", "new_tag": "周测卷"},
+            follow=True,
+        )
+        self.assertEqual(resp.status_code, 200)
+        m.refresh_from_db()
+        self.assertEqual(m.status, "known")
+        self.assertTrue(m.tags.filter(name="周测卷").exists())
+
+    def test_delete_mistake(self):
+        self.login()
+        m = self.make_mistake()
+        self.client.post(reverse("notebook:mistake_delete", args=[m.pk]))
+        self.assertEqual(Mistake.objects.count(), 0)
+
+
+class PaperExportTests(BaseSetUp):
+    def test_select_then_create_paper_and_export(self):
+        self.login()
+        m1 = self.make_mistake(title="题一")
+        m2 = self.make_mistake(title="题二", difficulty=4)
+
+        resp = self.client.post(
+            reverse("notebook:paper_create"), {"ids": [m1.pk, m2.pk]}, follow=True
+        )
+        self.assertEqual(resp.status_code, 200)
+        paper = Paper.objects.get()
+        self.assertEqual(paper.mistakes.count(), 2)
+        self.assertEqual(paper.subject, self.subject)
+
+        self.assertEqual(
+            self.client.get(reverse("notebook:paper_print", args=[paper.pk])).status_code, 200
+        )
+        word = self.client.get(reverse("notebook:paper_export", args=[paper.pk]) + "?format=word")
+        self.assertEqual(word.status_code, 200)
+        self.assertIn("application/msword", word["Content-Type"])
+        self.assertIn("一根绳子", word.content.decode("utf-8"))
+        txt = self.client.get(reverse("notebook:paper_export", args=[paper.pk]) + "?format=txt")
+        self.assertIn("参考答案", txt.content.decode("utf-8"))
+        paper.refresh_from_db()
+        self.assertEqual(paper.export_count, 2)
+
+    def test_paper_create_without_ids_warns(self):
+        self.login()
+        resp = self.client.post(reverse("notebook:paper_create"), {}, follow=True)
+        self.assertContains(resp, "还没选错题")
+        self.assertEqual(Paper.objects.count(), 0)
+
+    def test_rename_paper(self):
+        self.login()
+        m = self.make_mistake()
+        self.client.post(reverse("notebook:paper_create"), {"ids": [m.pk]})
+        paper = Paper.objects.get()
+        self.client.post(reverse("notebook:paper_print", args=[paper.pk]), {"title": "期末冲刺卷"})
+        paper.refresh_from_db()
+        self.assertEqual(paper.title, "期末冲刺卷")
+
+
+class ApiTests(BaseSetUp):
+    def test_api_requires_login(self):
+        resp = self.client.get("/api/mistakes/")
+        self.assertIn(resp.status_code, (401, 403))
+
+    def test_api_crud(self):
+        self.login()
+        created = self.client.post(
+            "/api/mistakes/",
+            data={"subject": self.subject.pk, "title": "接口题", "stem": "1+1", "difficulty": 2},
+            content_type="application/json",
+        )
+        self.assertEqual(created.status_code, 201)
+        pk = created.json()["id"]
+
+        listed = self.client.get("/api/mistakes/").json()
+        self.assertEqual(listed["count"], 1)
+
+        patched = self.client.patch(
+            f"/api/mistakes/{pk}/", data={"status": "known"}, content_type="application/json"
+        )
+        self.assertEqual(patched.status_code, 200)
+        self.assertEqual(patched.json()["status_label"], "已懂")
+
+        stats = self.client.get("/api/stats/").json()
+        self.assertEqual(stats["summary"]["total"], 1)
+
+        self.assertEqual(self.client.delete(f"/api/mistakes/{pk}/").status_code, 204)

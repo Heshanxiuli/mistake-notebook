@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+{% block bodyclass %}no-tabbar{% endblock %}
+{% block title %}错题详情 · 错题整理{% endblock %}
+
+{% block header %}
+<header class="appbar center">
+  <a class="back" href="{% url 'notebook:subject_detail' mistake.subject.id %}" aria-label="返回">
+    <svg class="ico"><use href="#i-back"/></svg>
+  </a>
+  <h2 class="appbar-title">错题详情</h2>
+  <form method="post" action="{% url 'notebook:mistake_delete' mistake.pk %}" style="margin-left:auto">
+    {% csrf_token %}
+    <button class="icon-btn danger" type="submit" aria-label="删除"
+            onclick="return confirm('删除这道错题？')">
+      <svg class="ico"><use href="#i-trash"/></svg>
+    </button>
+  </form>
+</header>
+{% endblock %}
+
+{% block content %}
+<form id="detail-form" method="post" enctype="multipart/form-data">
+  {% csrf_token %}
+
+  <div class="detail-photo">
+    {% if mistake.image %}
+      <img src="{{ mistake.image.url }}" alt="错题图片">
+    {% else %}
+      <div class="no-img">{{ mistake.stem|default:"这道题没有配图" }}</div>
+    {% endif %}
+  </div>
+
+  <details>
+    <summary class="chip" style="display:inline-flex;">换一张图 / 改题干</summary>
+    <div class="panel" style="margin-top:10px;">
+      <div class="field">
+        <label for="id_image">替换错题图片</label>
+        <input class="file-input" type="file" name="image" id="id_image" accept="image/*">
+      </div>
+      <div class="field" style="margin-bottom:0">
+        <label for="id_stem">题干文字</label>
+        <textarea class="input" name="stem" id="id_stem" rows="4">{{ mistake.stem }}</textarea>
+      </div>
+    </div>
+  </details>
+
+  <div class="detail-label">
+    来源
+    <details style="display:inline-block;">
+      <summary class="plus" aria-label="新建来源标签"><svg class="ico"><use href="#i-plus"/></svg></summary>
+      <div class="panel" style="margin-top:8px;">
+        <div class="field" style="margin-bottom:8px">
+          <label for="new_tag">新标签名（保存后生效）</label>
+          <input class="input" type="text" name="new_tag" id="new_tag" placeholder="如：周测卷、错题本 P32">
+        </div>
+      </div>
+    </details>
+  </div>
+
+  <div class="chips">
+    {% for tag in tags %}
+      <label class="chip {% if tag.id in tag_ids %}on{% endif %}">
+        <input type="checkbox" name="tags" value="{{ tag.id }}" hidden
+               {% if tag.id in tag_ids %}checked{% endif %}>
+        {{ tag.name }}
+      </label>
+    {% endfor %}
+  </div>
+
+  <div class="detail-label">掌握程度</div>
+  <div class="chips">
+    {% for value, label in statuses %}
+      <label class="chip {% if mistake.status == value %}on{% endif %}">
+        <input type="radio" name="status" value="{{ value }}" hidden
+               {% if mistake.status == value %}checked{% endif %}>
+        {{ label }}
+      </label>
+    {% endfor %}
+  </div>
+
+  <div class="detail-label">参考答案</div>
+  <textarea class="input" name="answer" rows="5"
+            placeholder="写下正确解法，下次复习直接看这里">{{ mistake.answer }}</textarea>
+</form>
+
+<div class="float-bar no-tab">
+  <button class="btn btn-ghost btn-block" type="submit" form="detail-form">
+    <svg class="ico"><use href="#i-check"/></svg>
+    保存这道错题
+  </button>
+</div>
+{% endblock %}
+
+{% block tabbar %}{% endblock %}

@@ -1,0 +1,18 @@
+{% url 'notebook:home' as home_url %}
+<nav class="tabbar" aria-label="主导航">
+  <a class="tab {% if active_tab == 'home' %}on{% endif %}" href="{{ home_url }}">
+    <svg class="ico"><use href="#i-home"/></svg><span>首页</span>
+  </a>
+  <a class="tab {% if active_tab == 'notebook' %}on{% endif %}" href="{% url 'notebook:notebook' %}">
+    <svg class="ico"><use href="#i-book"/></svg><span>错题本</span>
+  </a>
+  <a class="tab-cam" href="{% url 'notebook:mistake_create' %}" aria-label="错题录入">
+    <span class="cam"><svg class="ico"><use href="#i-camera"/></svg></span>
+  </a>
+  <a class="tab {% if active_tab == 'documents' %}on{% endif %}" href="{% url 'notebook:documents' %}">
+    <svg class="ico"><use href="#i-doc"/></svg><span>文档</span>
+  </a>
+  <a class="tab {% if active_tab == 'mine' %}on{% endif %}" href="{% url 'notebook:mine' %}">
+    <svg class="ico"><use href="#i-user"/></svg><span>我的</span>
+  </a>
+</nav>

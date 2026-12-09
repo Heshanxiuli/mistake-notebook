@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block bodyclass %}no-tabbar{% endblock %}
+{% block title %}登录 · 错题整理{% endblock %}
+
+{% block content %}
+<div class="auth-wrap">
+  <div class="auth-logo"><svg class="ico"><use href="#i-book"/></svg></div>
+  <h1 class="auth-title">错题整理</h1>
+  <p class="auth-sub">拍照收错题，勾几道就能导出练习卷</p>
+
+  <div class="auth-card">
+    <form method="post">
+      {% csrf_token %}
+      <div class="field">
+        <label for="{{ form.username.id_for_label }}">账号</label>
+        {{ form.username }}
+      </div>
+      <div class="field">
+        <label for="{{ form.password.id_for_label }}">密码</label>
+        {{ form.password }}
+      </div>
+      {{ form.non_field_errors }}
+      <button class="btn btn-primary btn-block" type="submit">登录</button>
+    </form>
+  </div>
+
+  <p class="auth-foot">还没有账号？<a href="{% url 'notebook:register' %}">注册一个</a></p>
+
+  <div class="demo-tip">
+    演示账号：<b>student / student123456</b><br>
+    管理员：<b>admin / admin123456</b>
+  </div>
+</div>
+{% endblock %}
+
+{% block tabbar %}{% endblock %}

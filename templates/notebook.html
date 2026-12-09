@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}错题本 · 错题整理{% endblock %}
+
+{% block header %}
+<header class="appbar">
+  <h2 class="appbar-title">错题本</h2>
+  {% include "partials/grade_pill.html" %}
+</header>
+{% endblock %}
+
+{% block content %}
+<p class="small muted" style="margin:2px 4px 14px;">共 {{ total }} 道错题，按科目分开收着</p>
+
+<div class="rows">
+  {% for subject in subjects %}
+    <a class="row-card" href="{% url 'notebook:subject_detail' subject.id %}">
+      <span class="row-icon"><svg class="ico"><use href="#i-wrong"/></svg></span>
+      <span class="row-text">
+        <span class="row-name">{{ subject.name }}</span>
+        <span class="row-sub">{{ subject.user_count }} 道错题</span>
+      </span>
+      <span class="row-go"><svg class="ico"><use href="#i-next"/></svg></span>
+    </a>
+  {% endfor %}
+</div>
+
+{% if not subjects %}
+  <div class="empty">
+    <svg class="ico"><use href="#i-book"/></svg>
+    <p>这个学段还没有科目，先去后台配置</p>
+  </div>
+{% endif %}
+{% endblock %}

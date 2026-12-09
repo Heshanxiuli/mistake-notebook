@@ -1,0 +1,70 @@
+"""路由表：页面路由 + REST API 路由。"""
+
+from django.contrib.auth import views as auth_views
+from django.urls import include, path
+from rest_framework.routers import DefaultRouter
+
+from . import views
+from .api import MistakeViewSet, PaperViewSet, StatsAPIView, SubjectViewSet
+from .forms import LoginForm
+
+app_name = "notebook"
+
+# DRF 路由：/api/subjects/、/api/mistakes/、/api/papers/
+router = DefaultRouter()
+router.register("subjects", SubjectViewSet, basename="api-subject")
+router.register("mistakes", MistakeViewSet, basename="api-mistake")
+router.register("papers", PaperViewSet, basename="api-paper")
+
+urlpatterns = [
+    # 首页
+    path("", views.home, name="home"),
+    path("grade/", views.grade_save, name="grade_save"),
+    # 认证
+    path(
+        "login/",
+        auth_views.LoginView.as_view(
+            template_name="login.html",
+            authentication_form=LoginForm,
+            redirect_authenticated_user=True,
+        ),
+        name="login",
+    ),
+    path("logout/", views.logout_view, name="logout"),
+    path("register/", views.register, name="register"),
+    # 错题本：科目列表 → 错题打印（按日期） → 错题详情
+    path("notebook/", views.notebook, name="notebook"),
+    path(
+        "notebook/<int:subject_id>/",
+        views.subject_detail,
+        name="subject_detail",
+    ),
+    path("mistakes/new/", views.mistake_create, name="mistake_create"),
+    path("mistakes/<int:pk>/", views.mistake_detail, name="mistake_detail"),
+    path("mistakes/<int:pk>/delete/", views.mistake_delete, name="mistake_delete"),
+    path("tags/add/", views.tag_add, name="tag_add"),
+    path("tags/<int:pk>/delete/", views.tag_delete, name="tag_delete"),
+    # 文档（试卷）与打印预览
+    path("documents/", views.documents, name="documents"),
+    path("papers/create/", views.paper_create, name="paper_create"),
+    path("papers/<int:pk>/print/", views.paper_print, name="paper_print"),
+    path("papers/<int:pk>/export/", views.paper_export, name="paper_export"),
+    path("papers/<int:pk>/delete/", views.paper_delete, name="paper_delete"),
+    # 我的
+    path("mine/", views.mine, name="mine"),
+    path("about/", views.about, name="about"),
+    # 管理端
+    path("manage/", views.manage_dashboard, name="manage"),
+    path("manage/subjects/save/", views.manage_subject_save, name="manage_subject_save"),
+    path(
+        "manage/subjects/<int:pk>/delete/",
+        views.manage_subject_delete,
+        name="manage_subject_delete",
+    ),
+    path("manage/users/<int:pk>/role/", views.manage_user_role, name="manage_user_role"),
+    # 轻量统计接口
+    path("api/quick-stats/", views.quick_stats, name="api-quick-stats"),
+    # REST API
+    path("api/stats/", StatsAPIView.as_view(), name="api-stats"),
+    path("api/", include(router.urls)),
+]
