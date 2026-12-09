@@ -42,7 +42,7 @@
       <div class="ex-head">
         <span class="ex-no">{{ forloop.counter }}</span>
         <p class="ex-q">{{ item.q }}</p>
-        <a class="ex-add" href="{% url 'notebook:mistake_create' %}?stem={{ item.q|urlencode }}&amp;answer={{ item.answer|urlencode }}{% if item.analysis %}&amp;analysis={{ item.analysis|urlencode }}{% endif %}&amp;subject={{ chapter.subject_id }}">
+        <a class="ex-add" href="{% url 'notebook:mistake_create' %}?stem={{ item.q|urlencode }}&amp;answer={{ item.answer|urlencode }}{% if item.analysis %}&amp;analysis={{ item.analysis|urlencode }}{% endif %}&amp;subject={{ chapter.subject_id }}&amp;from=library">
           <svg class="ico"><use href="#i-camera"/></svg>加入错题
         </a>
       </div>

@@ -55,7 +55,10 @@ def visible_subjects(user):
         qs = qs.filter(stage="common")
     out = []
     for subject in qs:
-        subject.user_count = user.mistakes.filter(subject=subject).count()
+        own = user.mistakes.filter(subject=subject)
+        subject.user_count = own.count()
+        # 首页「各科资料」那一行只算从资料练习里点「加入错题」进来的
+        subject.library_count = own.filter(from_library=True).count()
         out.append(subject)
     return out
 
@@ -227,6 +230,7 @@ def mistake_create(request):
     subjects = list(visible_subjects(request.user))
     done = None
     locked_subject = None
+    from_library = request.GET.get("from") == "library"
     if request.method == "POST":
         form = MistakeQuickForm(request.POST, request.FILES)
         if form.is_valid():
@@ -234,6 +238,8 @@ def mistake_create(request):
             mistake.owner = request.user
             mistake.grade = profile.grade
             mistake.status = "vague"
+            # 从资料练习点「加入错题」进来才会带上这个标记，拍照/手写录入不算
+            mistake.from_library = request.POST.get("from_library") == "1"
             if not mistake.title:
                 mistake.title = (mistake.stem or "拍照录入的错题")[:80]
 
@@ -250,7 +256,13 @@ def mistake_create(request):
                 )
             if duplicate:
                 done = duplicate
-                messages.info(request, "这道题已经在错题本里了，没有重复收录")
+                if mistake.from_library and not duplicate.from_library:
+                    # 之前拍照录过同一题，这次从资料进来，补上「来自资料」的标记
+                    duplicate.from_library = True
+                    duplicate.save(update_fields=["from_library", "updated_at"])
+                    messages.success(request, "这道题之前录过，已标记为资料练习")
+                else:
+                    messages.info(request, "这道题已经在错题本里了，没有重复收录")
             else:
                 mistake.save()
                 form.save_tags(mistake)
@@ -288,6 +300,7 @@ def mistake_create(request):
             "grade": profile.grade,
             "grades": GRADE_CHOICES,
             "locked_subject": locked_subject,
+            "from_library": from_library,
         },
     )
 

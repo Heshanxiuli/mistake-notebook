@@ -205,6 +205,33 @@ class UploadAndCrudTests(BaseSetUp):
         self.assertEqual(Mistake.objects.count(), 1)
         self.assertContains(resp, "没有重复收录")
 
+    def test_photo_mistake_only_counts_in_total(self):
+        """拍照录入算进「已收录」，但不算进各科资料那一行的数字。"""
+        self.login()
+        image = SimpleUploadedFile("q.png", PNG_1PX, content_type="image/png")
+        self.client.post(
+            reverse("notebook:mistake_create"),
+            {"subject": self.subject.pk, "image": image},
+            follow=True,
+        )
+        home = self.client.get(reverse("notebook:home")).content.decode()
+        self.assertIn("已收录 1 道错题", home)
+        self.assertIn("0 道错题 · 看教材资料与练习", home)
+
+    def test_library_mistake_counts_in_subject_row(self):
+        """从资料练习进来的错题，才算进各科资料那一行。"""
+        self.login()
+        url = reverse("notebook:mistake_create") + f"?stem=资料里的题&subject={self.subject.pk}&from=library"
+        self.assertIn('name="from_library" value="1"', self.client.get(url).content.decode())
+        self.client.post(
+            reverse("notebook:mistake_create"),
+            {"subject": self.subject.pk, "stem": "资料里的题", "from_library": "1"},
+            follow=True,
+        )
+        home = self.client.get(reverse("notebook:home")).content.decode()
+        self.assertIn("已收录 1 道错题", home)
+        self.assertIn("1 道错题 · 看教材资料与练习", home)
+
     def test_delete_mistake(self):
         self.login()
         m = self.make_mistake()

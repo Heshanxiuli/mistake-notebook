@@ -152,6 +152,11 @@ class Mistake(models.Model):
     wrong_count = models.PositiveSmallIntegerField("错误次数", default=1)
     status = models.CharField("掌握程度", max_length=12, choices=STATUS_CHOICES, default="vague")
     source = models.CharField("题目来源", max_length=50, blank=True, help_text="如：第三单元测试卷")
+    from_library = models.BooleanField(
+        "来自资料练习",
+        default=False,
+        help_text="从各科资料的章/节练习点「加入错题」进来时为真，拍照/手写录入为假",
+    )
     created_at = models.DateTimeField("录入时间", auto_now_add=True)
     updated_at = models.DateTimeField("更新时间", auto_now=True)
 

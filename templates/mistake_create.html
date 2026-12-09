@@ -31,6 +31,7 @@
 {% else %}
   <form method="post" enctype="multipart/form-data" id="create-form">
     {% csrf_token %}
+    {% if from_library %}<input type="hidden" name="from_library" value="1">{% endif %}
 
     <label class="upload-box" for="id_image">
       <svg class="ico"><use href="#i-camera"/></svg>
