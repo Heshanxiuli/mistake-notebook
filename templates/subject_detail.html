@@ -39,7 +39,7 @@
         </div>
 
         {% for m in group.items %}
-          <article class="quiz-card{% if mode != 'select' and forloop.counter > 3 %} is-hidden-extra{% endif %}">
+          <article class="quiz-card{% if forloop.counter > 3 %} is-hidden-extra{% endif %}">
             {% if mode == 'select' %}
               <label class="pick" aria-label="选择这道题">
                 <input type="checkbox" name="ids" value="{{ m.id }}" hidden>
@@ -72,7 +72,7 @@
           </article>
         {% endfor %}
 
-        {% if mode != 'select' and group.items|length > 3 %}
+        {% if group.items|length > 3 %}
           <button type="button" class="more-link" data-more-day data-more-count="{{ group.items|length|add:'-3' }}">
             <span class="more-ico"><svg class="ico"><use href="#i-down"/></svg></span>
             更多错题（{{ group.items|length|add:"-3" }}）

@@ -108,14 +108,14 @@ class PageTests(BaseSetUp):
         self.assertNotContains(resp, "参考答案")
         self.assertNotContains(resp, "答案0")
 
-    def test_select_mode_lists_all_mistakes(self):
-        """选题组卷不折叠，四道题都能勾。"""
+    def test_select_mode_keeps_fold_state(self):
+        """进选题组卷也不自动展开：没展开过的依旧只摆 3 道 + 更多错题。"""
         self.login()
         for i in range(4):
             self.make_mistake(title=f"第 {i} 题", stem=f"这是第 {i} 道题的题干")
         resp = self.client.get(reverse("notebook:subject_detail", args=[self.subject.pk]), {"mode": "select"})
-        self.assertEqual(resp.content.decode("utf-8").count("is-hidden-extra"), 0)
-        self.assertContains(resp, "更多错题（1）", count=0)
+        self.assertEqual(resp.content.decode("utf-8").count("is-hidden-extra"), 1)
+        self.assertContains(resp, "更多错题（1）")
 
     def test_cannot_open_other_users_mistake(self):
         m = self.make_mistake()
