@@ -1,12 +1,23 @@
 {% load static %}
-<form class="grade-form" method="post" action="{% url 'notebook:grade_save' %}">
+<form class="grade-form" method="post" action="{% url 'notebook:grade_save' %}" data-picker-form>
   {% csrf_token %}
-  <label class="grade-pill" title="选择年级">
-    <select name="grade" onchange="this.form.submit()" aria-label="选择年级">
+  <input type="hidden" name="grade" value="{{ grade }}">
+  <div class="picker" data-picker>
+    <button type="button" class="picker-btn" aria-haspopup="listbox" aria-expanded="false" title="选择年级">
+      <span class="picker-value">{{ grade }}</span>
+      <svg class="ico"><use href="#i-down"/></svg>
+    </button>
+    <div class="picker-menu" role="listbox" aria-label="选择年级" hidden>
       {% for g in grades %}
-        <option value="{{ g.0 }}" {% if g.0 == grade %}selected{% endif %}>{{ g.1 }}</option>
+        <button type="button"
+                class="picker-item {% if g.0 == grade %}is-active{% endif %}"
+                role="option"
+                aria-selected="{% if g.0 == grade %}true{% else %}false{% endif %}"
+                data-value="{{ g.0 }}">
+          <span>{{ g.1 }}</span>
+          {% if g.0 == grade %}<svg class="ico"><use href="#i-check"/></svg>{% endif %}
+        </button>
       {% endfor %}
-    </select>
-    <svg class="ico"><use href="#i-down"/></svg>
-  </label>
+    </div>
+  </div>
 </form>

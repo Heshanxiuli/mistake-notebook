@@ -3,7 +3,7 @@
 from django.contrib import admin
 from django.utils.html import format_html
 
-from .models import Chapter, KnowledgeTag, Mistake, Paper, Profile, Subject
+from .models import Chapter, KnowledgeTag, Mistake, Paper, Profile, Section, Subject
 
 
 @admin.register(Subject)
@@ -43,23 +43,49 @@ class MistakeAdmin(admin.ModelAdmin):
 
 @admin.register(Chapter)
 class ChapterAdmin(admin.ModelAdmin):
-    """教材章节：讲解一段一行，习题用 JSON 数组维护。"""
+    """教材章节：讲解一段一行，习题用 JSON 数组维护；小节可在此页内直接补。"""
 
-    list_display = ("title", "subject", "version", "grade", "exercise_count", "sort")
+    list_display = ("title", "subject", "version", "grade", "section_count", "exercise_count", "sort")
     list_filter = ("subject", "version", "grade")
     search_fields = ("title", "summary", "content")
     list_editable = ("sort",)
+    inlines = []  # 在下方 register 小节内联后再补
     fieldsets = (
         ("基本信息", {"fields": ("subject", "version", "grade", "title", "summary", "sort")}),
-        ("知识点讲解", {"fields": ("content",), "description": "一行一个知识点，空行会自动忽略"}),
+        ("整章讲解", {"fields": ("content",), "description": "一行一个知识点；拆了小节之后，这一栏可只写章节总述"}),
         (
-            "随堂习题",
+            "整章习题",
             {
                 "fields": ("exercises",),
                 "description": 'JSON 数组，例如 [{"q": "题干", "answer": "答案", "analysis": "解析"}]',
             },
         ),
     )
+
+    @admin.display(description="小节数")
+    def section_count(self, obj):
+        return obj.section_count
+
+    @admin.display(description="习题数")
+    def exercise_count(self, obj):
+        return obj.exercise_count
+
+
+class SectionInline(admin.StackedInline):
+    model = Section
+    extra = 0
+    fields = ("sort", "title", "content", "exercises")
+
+
+ChapterAdmin.inlines = [SectionInline]
+
+
+@admin.register(Section)
+class SectionAdmin(admin.ModelAdmin):
+    list_display = ("title", "chapter", "exercise_count", "sort")
+    list_filter = ("chapter__subject", "chapter__version", "chapter__grade")
+    search_fields = ("title", "content")
+    list_editable = ("sort",)
 
     @admin.display(description="习题数")
     def exercise_count(self, obj):

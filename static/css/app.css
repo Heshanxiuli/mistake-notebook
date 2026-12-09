@@ -61,7 +61,7 @@ button { font-family: inherit; }
   margin: 0 auto;
   background: linear-gradient(180deg, #ffffff 0%, #fdfcff 55%, #f6f1ff 100%);
   padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom, 0px) + 8px);
-  overflow-x: hidden;
+  overflow-x: clip;
 }
 
 .screen { padding: 0 18px 24px; }
@@ -74,6 +74,7 @@ button { font-family: inherit; }
   justify-content: space-between;
   gap: 12px;
   padding: 22px 18px 10px;
+  min-width: 0;
 }
 
 .appbar.center { justify-content: center; position: relative; min-height: 54px; }
@@ -85,6 +86,11 @@ button { font-family: inherit; }
   font-size: 18px;
   font-weight: 700;
   letter-spacing: 0.4px;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .appbar .back {
@@ -145,6 +151,87 @@ button { font-family: inherit; }
   padding: 0 2px;
   max-width: 132px;
 }
+
+/* 版本 / 年级 下拉：整个胶囊（含箭头）都可点，弹出面板罗列全部选项 */
+.picker { position: relative; flex: 0 0 auto; }
+.picker-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 0;
+  background: var(--brand-100);
+  color: var(--brand-700);
+  border-radius: 999px;
+  padding: 8px 10px 8px 13px;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  max-width: 100%;
+  white-space: nowrap;
+}
+.picker-btn:active { transform: scale(0.97); }
+.picker-btn .ico {
+  width: 14px;
+  height: 14px;
+  stroke-width: 2.4;
+  flex: 0 0 auto;
+  transition: transform 0.16s ease;
+}
+.picker.is-open .picker-btn .ico { transform: rotate(180deg); }
+.picker-value {
+  max-width: 96px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.picker-menu {
+  position: absolute;
+  z-index: 80;
+  top: calc(100% + 8px);
+  right: 0;
+  min-width: 176px;
+  max-height: 302px;
+  overflow-y: auto;
+  padding: 6px;
+  display: grid;
+  gap: 2px;
+  background: #fff;
+  border: 1px solid #efe8ff;
+  border-radius: 16px;
+  box-shadow: 0 18px 44px rgba(76, 29, 149, 0.18);
+}
+.picker-menu[hidden] { display: none; }
+.picker-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: 11px;
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+.picker-item:hover { background: var(--brand-50); }
+.picker-item.is-active {
+  background: var(--brand-100);
+  color: var(--brand-700);
+  font-weight: 700;
+}
+.picker-item em {
+  font-style: normal;
+  font-size: 10.5px;
+  color: var(--muted);
+}
+.picker-item.is-active em { color: var(--brand-600); }
+.picker-item .ico { width: 14px; height: 14px; stroke-width: 2.4; color: var(--brand-700); }
 
 /* ---------------------------------------------------------------- 大按钮 */
 .big-actions {
@@ -415,7 +502,7 @@ details[open] > .quiz-more .dot { transform: rotate(180deg); }
 }
 .float-bar.no-tab { bottom: calc(env(safe-area-inset-bottom, 0px) + 14px); }
 .float-bar.single { justify-content: center; padding: 8px 12px; }
-.float-bar.single .btn { width: auto; min-width: 158px; }
+.float-bar.single .btn { width: auto; min-width: 158px; margin-left: 0; }
 .float-count { display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600; }
 .float-count .ico { width: 18px; height: 18px; color: var(--brand-600); }
 .float-count b { color: var(--brand-700); font-size: 15px; }
@@ -567,6 +654,12 @@ select.input { appearance: none; background-image: linear-gradient(45deg, transp
 }
 .empty .ico { width: 38px; height: 38px; color: #d9cdfb; margin-bottom: 10px; }
 .empty p { margin: 0 0 14px; font-size: 13px; line-height: 1.6; }
+.empty-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
 
 /* ---------------------------------------------------------------- 底部导航 */
 .tabbar {
@@ -905,6 +998,7 @@ details.menu-card[open] > summary .go .ico { transform: rotate(180deg); }
   display: flex;
   align-items: flex-start;
   gap: 12px;
+  min-width: 0;
   background: #fff;
   border-radius: var(--r-lg);
   padding: 14px 15px;
@@ -927,6 +1021,72 @@ details.menu-card[open] > summary .go .ico { transform: rotate(180deg); }
   font-size: 11px;
   color: var(--brand-600);
 }
+
+/* 章节卡片右下角的小标签（小节 / 知识点 / 练习） */
+.chapter-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 7px;
+}
+.tag {
+  font-size: 10.5px;
+  line-height: 1;
+  padding: 5px 7px;
+  border-radius: 7px;
+  font-weight: 700;
+  background: var(--brand-100);
+  color: var(--brand-700);
+}
+.tag-soft { background: #f3f0fb; color: #7b6ba6; }
+.tag-warm { background: #fff2e4; color: #c47a2d; }
+
+/* 章 → 节 列表 */
+.lesson-list { display: grid; }
+.lesson-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 13px 2px;
+  color: inherit;
+  border-bottom: 1px dashed #f2ecfb;
+}
+.lesson-row:last-child { border-bottom: 0; padding-bottom: 4px; }
+.lesson-no {
+  flex: 0 0 auto;
+  min-width: 30px;
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--brand-600);
+}
+.lesson-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 14.5px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lesson-meta { flex: 0 0 auto; font-size: 10.5px; color: var(--muted); }
+.lesson-row .ico { width: 14px; height: 14px; color: #c9bdea; flex: 0 0 auto; }
+
+.chapter-crumb { margin: 0 4px 6px; font-size: 11.5px; color: var(--muted); }
+.chapter-crumb a { color: var(--brand-600); }
+.chapter-info { margin-bottom: 16px; }
+
+.res-soon {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 13px 14px;
+  border-radius: 13px;
+  background: var(--brand-50);
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+.res-soon .ico { width: 18px; height: 18px; color: var(--brand); flex: 0 0 auto; }
 
 .chapter-title {
   margin: 2px 4px 0;

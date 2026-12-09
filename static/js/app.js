@@ -113,6 +113,50 @@
     });
   });
 
+  // ---------------------------------------------------------------- 版本 / 年级下拉
+  function closePickers(except) {
+    Array.prototype.forEach.call(document.querySelectorAll(".picker.is-open"), function (picker) {
+      if (picker === except) return;
+      picker.classList.remove("is-open");
+      var menu = picker.querySelector(".picker-menu");
+      var btn = picker.querySelector(".picker-btn");
+      if (menu) menu.hidden = true;
+      if (btn) btn.setAttribute("aria-expanded", "false");
+    });
+  }
+
+  document.addEventListener("click", function (e) {
+    var item = e.target.closest(".picker-item");
+    if (item) {
+      var value = item.getAttribute("data-value");
+      var form = item.closest("form");
+      if (value && form) {
+        var field = form.querySelector('input[name="grade"]');
+        if (field) field.value = value;
+        form.submit();
+      }
+      closePickers();
+      return;
+    }
+
+    var btn = e.target.closest(".picker-btn");
+    if (!btn) {
+      closePickers();
+      return;
+    }
+    var picker = btn.closest(".picker");
+    var menu = picker.querySelector(".picker-menu");
+    var willOpen = !picker.classList.contains("is-open");
+    closePickers(picker);
+    picker.classList.toggle("is-open", willOpen);
+    if (menu) menu.hidden = !willOpen;
+    btn.setAttribute("aria-expanded", willOpen ? "true" : "false");
+  });
+
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape") closePickers();
+  });
+
   // ---------------------------------------------------------------- 分享
   var shareBtn = document.getElementById("share-btn");
   if (shareBtn) {

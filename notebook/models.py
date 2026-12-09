@@ -230,6 +230,49 @@ class Chapter(models.Model):
     def exercise_count(self):
         return len(self.exercises or [])
 
+    @property
+    def section_count(self):
+        return self.sections.count()
+
+
+class Section(models.Model):
+    """章下小节（如 1.1 分数乘整数的意义）。
+
+    资料页的层级是「章 → 节 → 讲解 + 随堂练习」，
+    节没有单独建表前只能整章一段讲解，拆开之后可以按小节点进去看。
+    """
+
+    chapter = models.ForeignKey(
+        Chapter,
+        verbose_name="所属章节",
+        on_delete=models.CASCADE,
+        related_name="sections",
+    )
+    title = models.CharField("小节名称", max_length=60)
+    content = models.TextField("讲解内容", help_text="一行一段，模板里自动编号")
+    exercises = models.JSONField("随堂练习", default=list, blank=True)
+    sort = models.PositiveSmallIntegerField("排序", default=0)
+
+    class Meta:
+        verbose_name = "教材小节"
+        verbose_name_plural = "教材小节"
+        ordering = ["sort", "id"]
+        constraints = [
+            models.UniqueConstraint(fields=["chapter", "title"], name="uniq_section_per_chapter")
+        ]
+
+    def __str__(self):
+        return f"{self.chapter.title} · {self.title}"
+
+    @property
+    def paragraphs(self):
+        raw = (self.content or "").replace("\r\n", "\n")
+        return [p.strip() for p in raw.split("\n") if p.strip()]
+
+    @property
+    def exercise_count(self):
+        return len(self.exercises or [])
+
 
 class Paper(models.Model):
     """错题卷：把若干错题「试卷重组」成一张可打印/导出的卷子。"""

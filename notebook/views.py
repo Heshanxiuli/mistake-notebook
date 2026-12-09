@@ -34,6 +34,7 @@ from .models import (
     Mistake,
     Paper,
     Profile,
+    Section,
     Subject,
     grade_stage,
 )
@@ -298,18 +299,48 @@ def tag_delete(request, pk):
 # ---------------------------------------------------------------- 各科资料（教材章节）
 @login_required
 def library(request, subject_id):
-    """科目资料：默认人教版，右上角可切版本；按章节列出知识点与习题。"""
+    """科目资料：默认人教版，右上角可切版本；按「章 → 节」列出讲解与练习。
+
+    版本下拉里固定列出全部教材版本（人教版、北师大版、苏教版……），
+    没有录数据的版本也能点，进去是空态提示，不会「消失」。
+    """
     subject = get_object_or_404(Subject, pk=subject_id)
     grade = get_profile(request.user).grade
-    qs = Chapter.objects.filter(subject=subject, grade=grade)
+    qs = Chapter.objects.filter(subject=subject, grade=grade).prefetch_related("sections")
 
-    available = set(qs.values_list("version", flat=True))
-    versions = [(code, label) for code, label in VERSION_CHOICES if code in available]
-    selected = request.GET.get("version", "")
-    if selected not in available:
-        selected = versions[0][0] if versions else "renjiao"
+    counted = {row["version"]: row["n"] for row in qs.values("version").annotate(n=Count("id"))}
+    selected = request.GET.get("version") or "renjiao"
+    if selected not in dict(VERSION_CHOICES):
+        selected = "renjiao"
 
-    chapters = qs.filter(version=selected)
+    versions = [
+        {
+            "code": code,
+            "label": label,
+            "count": counted.get(code, 0),
+            "active": code == selected,
+        }
+        for code, label in VERSION_CHOICES
+    ]
+
+    rows = []
+    for chapter in qs.filter(version=selected).order_by("sort", "id"):
+        sections = list(chapter.sections.all())
+        if sections:
+            kp_count = sum(len(s.paragraphs) for s in sections)
+            ex_count = sum(s.exercise_count for s in sections)
+        else:
+            kp_count = len(chapter.paragraphs)
+            ex_count = chapter.exercise_count
+        rows.append(
+            {
+                "chapter": chapter,
+                "section_count": len(sections),
+                "kp_count": kp_count,
+                "ex_count": ex_count,
+            }
+        )
+
     return render(
         request,
         "library.html",
@@ -320,18 +351,16 @@ def library(request, subject_id):
             "versions": versions,
             "selected": selected,
             "version_label": dict(VERSION_CHOICES).get(selected, "人教版"),
-            "chapters": chapters,
-            "has_other_grade": Chapter.objects.filter(subject=subject).exclude(grade=grade).exists(),
+            "rows": rows,
+            "filled_versions": [v for v in versions if v["count"]],
         },
     )
 
 
 @login_required
 def chapter_detail(request, pk):
-    """章节详情：知识点讲解 + 随堂习题（点开看答案）。"""
-    chapter = get_object_or_404(
-        Chapter.objects.select_related("subject"), pk=pk
-    )
+    """章节详情：先列小节，没拆小节的章节直接给整章讲解 + 习题。"""
+    chapter = get_object_or_404(Chapter.objects.select_related("subject"), pk=pk)
     siblings = list(
         Chapter.objects.filter(
             subject=chapter.subject,
@@ -340,14 +369,61 @@ def chapter_detail(request, pk):
         ).order_by("sort", "id")
     )
     index = next((i for i, c in enumerate(siblings) if c.pk == chapter.pk), 0)
+    chapter_no = index + 1
+
+    sections = list(chapter.sections.all())
+    section_rows = [
+        {"section": s, "no": f"{chapter_no}.{i + 1}"} for i, s in enumerate(sections)
+    ]
+
     return render(
         request,
         "chapter.html",
         {
             "active_tab": "home",
             "chapter": chapter,
+            "chapter_no": chapter_no,
+            "section_rows": section_rows,
+            "lesson_count": len(sections),
+            "total_kp": sum(len(s.paragraphs) for s in sections),
+            "total_ex": sum(s.exercise_count for s in sections),
             "prev": siblings[index - 1] if index > 0 else None,
             "next": siblings[index + 1] if index + 1 < len(siblings) else None,
+        },
+    )
+
+
+@login_required
+def section_detail(request, pk):
+    """小节详情：知识点讲解 + 随堂练习（点开看答案）+ 相关资料占位。"""
+    section = get_object_or_404(
+        Section.objects.select_related("chapter", "chapter__subject"), pk=pk
+    )
+    chapter = section.chapter
+    sections = list(chapter.sections.all())
+    index = next((i for i, s in enumerate(sections) if s.pk == section.pk), 0)
+
+    siblings = list(
+        Chapter.objects.filter(
+            subject=chapter.subject,
+            version=chapter.version,
+            grade=chapter.grade,
+        ).order_by("sort", "id")
+    )
+    chapter_no = next((i + 1 for i, c in enumerate(siblings) if c.pk == chapter.pk), 1)
+
+    return render(
+        request,
+        "section.html",
+        {
+            "active_tab": "home",
+            "chapter": chapter,
+            "section": section,
+            "section_no": f"{chapter_no}.{index + 1}",
+            "prev": sections[index - 1] if index > 0 else None,
+            "next": sections[index + 1] if index + 1 < len(sections) else None,
+            "prev_no": f"{chapter_no}.{index}" if index > 0 else "",
+            "next_no": f"{chapter_no}.{index + 2}" if index + 1 < len(sections) else "",
         },
     )
 

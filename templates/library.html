@@ -6,54 +6,70 @@
   <a class="back" href="{% url 'notebook:home' %}" aria-label="返回首页">
     <svg class="ico"><use href="#i-back"/></svg>
   </a>
-  <h2 class="appbar-title" style="flex:1;margin-left:4px;">{{ subject.name }}资料</h2>
-  {% if versions %}
-    <form method="get">
-      <label class="grade-pill" title="切换教材版本">
-        <select name="version" onchange="this.form.submit()" aria-label="教材版本">
-          {% for code, label in versions %}
-            <option value="{{ code }}" {% if code == selected %}selected{% endif %}>{{ label }}</option>
-          {% endfor %}
-        </select>
-        <svg class="ico"><use href="#i-down"/></svg>
-      </label>
-    </form>
-  {% endif %}
+  <h2 class="appbar-title">{{ subject.name }}资料</h2>
+  <div class="picker" data-picker>
+    <button type="button" class="picker-btn" aria-haspopup="listbox" aria-expanded="false" title="切换教材版本">
+      <span class="picker-value">{{ version_label }}</span>
+      <svg class="ico"><use href="#i-down"/></svg>
+    </button>
+    <div class="picker-menu" role="listbox" aria-label="切换教材版本" hidden>
+      {% for v in versions %}
+        <a class="picker-item {% if v.active %}is-active{% endif %}"
+           role="option"
+           aria-selected="{% if v.active %}true{% else %}false{% endif %}"
+           href="?version={{ v.code }}">
+          <span>{{ v.label }}</span>
+          <em>{% if v.count %}{{ v.count }} 章{% else %}待录入{% endif %}</em>
+        </a>
+      {% endfor %}
+    </div>
+  </div>
 </header>
 {% endblock %}
 
 {% block content %}
 <div class="section-head" style="margin:4px 2px 14px;">
   <span class="label-pill">{{ grade }} · {{ version_label }}</span>
-  <span class="section-more">{{ chapters|length }} 个章节</span>
+  <span class="section-more">{{ rows|length }} 个章节</span>
 </div>
 
-{% if chapters %}
+{% if rows %}
   <div class="chapter-list">
-    {% for c in chapters %}
-      <a class="chapter-card" href="{% url 'notebook:chapter' c.pk %}">
+    {% for row in rows %}
+      <a class="chapter-card" href="{% url 'notebook:chapter' row.chapter.pk %}">
         <span class="chapter-no">{{ forloop.counter|stringformat:"02d" }}</span>
         <span class="row-text">
-          <span class="row-name">{{ c.title }}</span>
-          {% if c.summary %}<span class="row-sub">{{ c.summary }}</span>{% endif %}
-          <span class="chapter-meta">{{ c.paragraphs|length }} 个知识点 · {{ c.exercise_count }} 道练习</span>
+          <span class="row-name">{{ row.chapter.title }}</span>
+          {% if row.chapter.summary %}<span class="row-sub">{{ row.chapter.summary }}</span>{% endif %}
+          <span class="chapter-tags">
+            {% if row.section_count %}<span class="tag">{{ row.section_count }} 个小节</span>{% endif %}
+            <span class="tag tag-soft">{{ row.kp_count }} 个知识点</span>
+            <span class="tag tag-warm">{{ row.ex_count }} 道练习</span>
+          </span>
         </span>
         <span class="row-go"><svg class="ico"><use href="#i-next"/></svg></span>
       </a>
     {% endfor %}
   </div>
+  <p class="small muted" style="margin:16px 4px 0;line-height:1.7;">
+    点章节进去先选小节：先看知识点讲解，再做随堂练习；做错的题可以顺手拍进错题本。
+  </p>
 {% else %}
   <div class="empty">
     <svg class="ico"><use href="#i-book"/></svg>
     <p>
-      {{ grade }}的{% if versions %}{{ version_label }}{% else %}教材{% endif %}资料还在录入<br>
-      可以到「我的 → 其他设置」换个年级看看
+      {{ grade }}的{{ version_label }}资料还在录入<br>
+      {% if filled_versions %}先看看已经整理好的版本：{% else %}可以到「我的 → 其他设置」换个年级看看{% endif %}
     </p>
-    <a class="btn btn-ghost" href="{% url 'notebook:mine' %}#edit">去改年级</a>
+    {% if filled_versions %}
+      <div class="empty-links">
+        {% for v in filled_versions %}
+          <a class="btn btn-ghost btn-sm" href="?version={{ v.code }}">{{ v.label }} · {{ v.count }} 章</a>
+        {% endfor %}
+      </div>
+    {% else %}
+      <a class="btn btn-ghost" href="{% url 'notebook:mine' %}#edit">去改年级</a>
+    {% endif %}
   </div>
 {% endif %}
-
-<p class="small muted" style="margin:18px 4px 0;line-height:1.7;">
-  章节内容按教材顺序编排，点进去先看知识点讲解，再做随堂练习；做完可以顺手把错题拍进错题本。
-</p>
 {% endblock %}

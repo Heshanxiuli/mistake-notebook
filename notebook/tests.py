@@ -10,7 +10,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 from django.urls import reverse
 
-from .models import Chapter, KnowledgeTag, Mistake, Paper, Subject
+from .models import Chapter, KnowledgeTag, Mistake, Paper, Section, Subject
 
 PNG_1PX = base64.b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
@@ -236,6 +236,52 @@ class LibraryTests(BaseSetUp):
         self.user.profile.save()
         resp = self.client.get(reverse("notebook:library", args=[self.subject.pk]))
         self.assertContains(resp, "资料还在录入")
+
+    def test_library_lists_every_version(self):
+        """版本下拉要罗列全部教材版本，不能只显示有数据的。"""
+        self.login()
+        resp = self.client.get(reverse("notebook:library", args=[self.subject.pk]))
+        for label in ["人教版", "北师大版", "苏教版", "统编版", "外研版", "译林版"]:
+            self.assertContains(resp, label)
+
+    def test_library_unknown_version_falls_back_to_renjiao(self):
+        self.login()
+        resp = self.client.get(
+            reverse("notebook:library", args=[self.subject.pk]), {"version": "not-exist"}
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "分数乘法")
+
+    def test_chapter_lists_sections(self):
+        """拆了小节之后，章节页先给小节列表。"""
+        Section.objects.create(
+            chapter=self.renjiao,
+            title="分数乘整数的意义",
+            content="求几个相同加数的和。\n也可以看成几倍。",
+            exercises=[{"q": "3/10 × 5 表示什么？", "answer": "5 个 3/10 相加"}],
+            sort=1,
+        )
+        self.login()
+        resp = self.client.get(reverse("notebook:chapter", args=[self.renjiao.pk]))
+        self.assertContains(resp, "本章小节")
+        self.assertContains(resp, "1.1")
+        self.assertContains(resp, "分数乘整数的意义")
+
+    def test_section_detail_shows_content_and_exercises(self):
+        section = Section.objects.create(
+            chapter=self.renjiao,
+            title="分数乘整数的意义",
+            content="求几个相同加数的和。\n也可以看成几倍。",
+            exercises=[{"q": "3/10 × 5 表示什么？", "answer": "5 个 3/10 相加"}],
+            sort=1,
+        )
+        self.login()
+        resp = self.client.get(reverse("notebook:section", args=[section.pk]))
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "知识点讲解")
+        self.assertContains(resp, "随堂练习")
+        self.assertContains(resp, "3/10 × 5 表示什么？")
+        self.assertContains(resp, "5 个 3/10 相加")
 
 
 class PaperExportTests(BaseSetUp):

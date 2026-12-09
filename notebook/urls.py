@@ -47,6 +47,7 @@ urlpatterns = [
     # 各科资料（教材章节）
     path("library/<int:subject_id>/", views.library, name="library"),
     path("library/chapter/<int:pk>/", views.chapter_detail, name="chapter"),
+    path("library/section/<int:pk>/", views.section_detail, name="section"),
     # 文档（试卷）与打印预览
     path("documents/", views.documents, name="documents"),
     path("papers/create/", views.paper_create, name="paper_create"),
