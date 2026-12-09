@@ -57,6 +57,16 @@ ROLE_CHOICES = [
     ("admin", "管理员"),
 ]
 
+# 教材版本：右上角下拉可切换，默认人教版
+VERSION_CHOICES = [
+    ("renjiao", "人教版"),
+    ("beishida", "北师大版"),
+    ("sujiao", "苏教版"),
+    ("tongbian", "统编版"),
+    ("waiyan", "外研版"),
+    ("yilin", "译林版"),
+]
+
 
 class Subject(models.Model):
     """科目：语文、数学、英语……错题按科目归档的第一层分类。"""
@@ -173,6 +183,52 @@ class Mistake(models.Model):
     def short_stem(self):
         text = self.stem.strip().replace("\n", " ")
         return text if len(text) <= 60 else text[:60] + "……"
+
+
+class Chapter(models.Model):
+    """教材章节：按「科目 + 教材版本 + 年级」分层，含知识点讲解与随堂习题。
+
+    数据来源可以是老师录入，也可以由管理端在 /admin/ 里补；
+    exercises 用 JSON 存，结构：[{"q": 题干, "answer": 答案, "analysis": 解析}, ...]
+    """
+
+    subject = models.ForeignKey(
+        Subject,
+        verbose_name="科目",
+        on_delete=models.CASCADE,
+        related_name="chapters",
+    )
+    version = models.CharField("教材版本", max_length=12, choices=VERSION_CHOICES, default="renjiao")
+    grade = models.CharField("年级", max_length=20, choices=GRADE_CHOICES, default="六年级上学期")
+    title = models.CharField("章节名称", max_length=60)
+    summary = models.CharField("章节简介", max_length=120, blank=True)
+    content = models.TextField("知识点讲解", help_text="一段一行，空行分段")
+    exercises = models.JSONField("随堂习题", default=list, blank=True)
+    sort = models.PositiveSmallIntegerField("排序", default=0)
+
+    class Meta:
+        verbose_name = "教材章节"
+        verbose_name_plural = "教材章节"
+        ordering = ["sort", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["subject", "version", "grade", "title"], name="uniq_chapter_per_version"
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.get_version_display()} · {self.subject} · {self.title}"
+
+    @property
+    def paragraphs(self):
+        """把讲解按空行/换行切成段落，模板里直接循环。"""
+        raw = (self.content or "").replace("\r\n", "\n")
+        blocks = [p.strip() for p in raw.split("\n") if p.strip()]
+        return blocks
+
+    @property
+    def exercise_count(self):
+        return len(self.exercises or [])
 
 
 class Paper(models.Model):

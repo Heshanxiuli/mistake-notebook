@@ -10,7 +10,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 from django.urls import reverse
 
-from .models import KnowledgeTag, Mistake, Paper, Subject
+from .models import Chapter, KnowledgeTag, Mistake, Paper, Subject
 
 PNG_1PX = base64.b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
@@ -173,6 +173,69 @@ class UploadAndCrudTests(BaseSetUp):
         m = self.make_mistake()
         self.client.post(reverse("notebook:mistake_delete", args=[m.pk]))
         self.assertEqual(Mistake.objects.count(), 0)
+
+
+class LibraryTests(BaseSetUp):
+    """各科资料：默认人教版、可切版本、章节详情有讲解和习题。"""
+
+    def setUp(self):
+        super().setUp()
+        self.renjiao = Chapter.objects.create(
+            subject=self.subject,
+            version="renjiao",
+            grade="六年级上学期",
+            title="第一单元 分数乘法",
+            summary="分数乘整数",
+            content="分数乘整数，分母不变，分子乘整数。\n能约分的先约分。",
+            exercises=[{"q": "3/8 × 4 = ?", "answer": "3/2", "analysis": "12/8 约分"}],
+            sort=1,
+        )
+        self.beishida = Chapter.objects.create(
+            subject=self.subject,
+            version="beishida",
+            grade="六年级上学期",
+            title="圆的认识（一）",
+            summary="半径与直径",
+            content="同圆内 d = 2r。",
+            exercises=[],
+            sort=1,
+        )
+
+    def test_library_defaults_to_renjiao(self):
+        self.login()
+        resp = self.client.get(reverse("notebook:library", args=[self.subject.pk]))
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "分数乘法")
+        self.assertContains(resp, "人教版")
+        self.assertNotContains(resp, "圆的认识（一）")
+
+    def test_library_switch_version(self):
+        self.login()
+        resp = self.client.get(
+            reverse("notebook:library", args=[self.subject.pk]), {"version": "beishida"}
+        )
+        self.assertContains(resp, "圆的认识（一）")
+        self.assertNotContains(resp, "分数乘法")
+
+    def test_chapter_detail_shows_content_and_exercises(self):
+        self.login()
+        resp = self.client.get(reverse("notebook:chapter", args=[self.renjiao.pk]))
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "知识点讲解")
+        self.assertContains(resp, "随堂练习")
+        self.assertContains(resp, "3/8 × 4 = ?")
+        self.assertContains(resp, "3/2")
+
+    def test_library_requires_login(self):
+        resp = self.client.get(reverse("notebook:library", args=[self.subject.pk]))
+        self.assertEqual(resp.status_code, 302)
+
+    def test_empty_grade_has_hint(self):
+        self.login()
+        self.user.profile.grade = "三年级上学期"
+        self.user.profile.save()
+        resp = self.client.get(reverse("notebook:library", args=[self.subject.pk]))
+        self.assertContains(resp, "资料还在录入")
 
 
 class PaperExportTests(BaseSetUp):

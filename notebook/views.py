@@ -28,6 +28,8 @@ from .export import ordered_mistakes, paper_to_text, paper_to_word_html
 from .forms import LoginForm, MistakeQuickForm, ProfileForm, RegisterForm
 from .models import (
     GRADE_CHOICES,
+    VERSION_CHOICES,
+    Chapter,
     KnowledgeTag,
     Mistake,
     Paper,
@@ -291,6 +293,63 @@ def tag_delete(request, pk):
     tag.delete()
     messages.success(request, "标签已删除")
     return redirect(request.META.get("HTTP_REFERER") or reverse("notebook:home"))
+
+
+# ---------------------------------------------------------------- 各科资料（教材章节）
+@login_required
+def library(request, subject_id):
+    """科目资料：默认人教版，右上角可切版本；按章节列出知识点与习题。"""
+    subject = get_object_or_404(Subject, pk=subject_id)
+    grade = get_profile(request.user).grade
+    qs = Chapter.objects.filter(subject=subject, grade=grade)
+
+    available = set(qs.values_list("version", flat=True))
+    versions = [(code, label) for code, label in VERSION_CHOICES if code in available]
+    selected = request.GET.get("version", "")
+    if selected not in available:
+        selected = versions[0][0] if versions else "renjiao"
+
+    chapters = qs.filter(version=selected)
+    return render(
+        request,
+        "library.html",
+        {
+            "active_tab": "home",
+            "subject": subject,
+            "grade": grade,
+            "versions": versions,
+            "selected": selected,
+            "version_label": dict(VERSION_CHOICES).get(selected, "人教版"),
+            "chapters": chapters,
+            "has_other_grade": Chapter.objects.filter(subject=subject).exclude(grade=grade).exists(),
+        },
+    )
+
+
+@login_required
+def chapter_detail(request, pk):
+    """章节详情：知识点讲解 + 随堂习题（点开看答案）。"""
+    chapter = get_object_or_404(
+        Chapter.objects.select_related("subject"), pk=pk
+    )
+    siblings = list(
+        Chapter.objects.filter(
+            subject=chapter.subject,
+            version=chapter.version,
+            grade=chapter.grade,
+        ).order_by("sort", "id")
+    )
+    index = next((i for i, c in enumerate(siblings) if c.pk == chapter.pk), 0)
+    return render(
+        request,
+        "chapter.html",
+        {
+            "active_tab": "home",
+            "chapter": chapter,
+            "prev": siblings[index - 1] if index > 0 else None,
+            "next": siblings[index + 1] if index + 1 < len(siblings) else None,
+        },
+    )
 
 
 # ---------------------------------------------------------------- 文档 / 试卷

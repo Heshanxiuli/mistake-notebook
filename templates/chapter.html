@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% block bodyclass %}no-tabbar{% endblock %}
+{% block title %}{{ chapter.title }} · {{ subject_name|default:chapter.subject.name }}资料{% endblock %}
+
+{% block header %}
+<header class="appbar center">
+  <a class="back" href="{% url 'notebook:library' chapter.subject.id %}?version={{ chapter.version }}" aria-label="返回章节列表">
+    <svg class="ico"><use href="#i-back"/></svg>
+  </a>
+  <h2 class="appbar-title">教材同步</h2>
+  <span style="width:34px"></span>
+</header>
+{% endblock %}
+
+{% block content %}
+<p class="small muted" style="margin:0 4px 8px;">{{ chapter.subject.name }} · {{ chapter.grade }}</p>
+
+<h1 class="chapter-title">{{ chapter.title }}</h1>
+<div class="chips" style="margin:10px 0 16px;">
+  <span class="chip" style="pointer-events:none;">{{ chapter.get_version_display }}</span>
+  <span class="chip" style="pointer-events:none;">{{ chapter.paragraphs|length }} 个知识点</span>
+  <span class="chip" style="pointer-events:none;">{{ chapter.exercise_count }} 道练习</span>
+</div>
+
+{% if chapter.summary %}
+  <p class="chapter-summary">{{ chapter.summary }}</p>
+{% endif %}
+
+<section class="panel">
+  <h3 class="panel-title"><span class="dot-p"></span>知识点讲解</h3>
+  {% for para in chapter.paragraphs %}
+    <div class="kp-item">
+      <span class="kp-no">{{ forloop.counter }}</span>
+      <p class="kp-text">{{ para }}</p>
+    </div>
+  {% empty %}
+    <p class="small muted">这一章还没有讲解内容，去后台补一条吧。</p>
+  {% endfor %}
+</section>
+
+<section class="panel">
+  <h3 class="panel-title"><span class="dot-p"></span>随堂练习</h3>
+  {% for item in chapter.exercises %}
+    <details class="ex-item">
+      <summary>
+        <span class="ex-no">{{ forloop.counter }}</span>
+        <span class="ex-q">{{ item.q }}</span>
+        <span class="ex-hint">看答案</span>
+      </summary>
+      <div class="ex-answer">
+        <p><strong>答案</strong>{{ item.answer }}</p>
+        {% if item.analysis %}<p><strong>解析</strong>{{ item.analysis }}</p>{% endif %}
+      </div>
+    </details>
+  {% empty %}
+    <p class="small muted">这一章还没有配练习。</p>
+  {% endfor %}
+</section>
+
+<div class="chapter-nav">
+  {% if prev %}
+    <a class="btn btn-sm" href="{% url 'notebook:chapter' prev.pk %}">← {{ prev.title }}</a>
+  {% else %}<span></span>{% endif %}
+  {% if next %}
+    <a class="btn btn-sm" href="{% url 'notebook:chapter' next.pk %}">{{ next.title }} →</a>
+  {% endif %}
+</div>
+
+<div class="float-bar no-tab single">
+  <a class="btn btn-primary" href="{% url 'notebook:mistake_create' %}">
+    <svg class="ico"><use href="#i-camera"/></svg>
+    把这道错题拍下来
+  </a>
+</div>
+{% endblock %}
+
+{% block tabbar %}{% endblock %}

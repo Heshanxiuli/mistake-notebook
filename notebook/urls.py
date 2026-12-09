@@ -44,6 +44,9 @@ urlpatterns = [
     path("mistakes/<int:pk>/delete/", views.mistake_delete, name="mistake_delete"),
     path("tags/add/", views.tag_add, name="tag_add"),
     path("tags/<int:pk>/delete/", views.tag_delete, name="tag_delete"),
+    # 各科资料（教材章节）
+    path("library/<int:subject_id>/", views.library, name="library"),
+    path("library/chapter/<int:pk>/", views.chapter_detail, name="chapter"),
     # 文档（试卷）与打印预览
     path("documents/", views.documents, name="documents"),
     path("papers/create/", views.paper_create, name="paper_create"),

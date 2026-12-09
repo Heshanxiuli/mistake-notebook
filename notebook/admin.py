@@ -3,7 +3,7 @@
 from django.contrib import admin
 from django.utils.html import format_html
 
-from .models import KnowledgeTag, Mistake, Paper, Profile, Subject
+from .models import Chapter, KnowledgeTag, Mistake, Paper, Profile, Subject
 
 
 @admin.register(Subject)
@@ -39,6 +39,31 @@ class MistakeAdmin(admin.ModelAdmin):
         if not obj.image:
             return "—"
         return format_html('<img src="{}" style="max-height:180px;border-radius:8px" />', obj.image.url)
+
+
+@admin.register(Chapter)
+class ChapterAdmin(admin.ModelAdmin):
+    """教材章节：讲解一段一行，习题用 JSON 数组维护。"""
+
+    list_display = ("title", "subject", "version", "grade", "exercise_count", "sort")
+    list_filter = ("subject", "version", "grade")
+    search_fields = ("title", "summary", "content")
+    list_editable = ("sort",)
+    fieldsets = (
+        ("基本信息", {"fields": ("subject", "version", "grade", "title", "summary", "sort")}),
+        ("知识点讲解", {"fields": ("content",), "description": "一行一个知识点，空行会自动忽略"}),
+        (
+            "随堂习题",
+            {
+                "fields": ("exercises",),
+                "description": 'JSON 数组，例如 [{"q": "题干", "answer": "答案", "analysis": "解析"}]',
+            },
+        ),
+    )
+
+    @admin.display(description="习题数")
+    def exercise_count(self, obj):
+        return obj.exercise_count
 
 
 @admin.register(Paper)

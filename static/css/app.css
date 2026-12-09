@@ -898,6 +898,139 @@ details.menu-card[open] > summary .go .ico { transform: rotate(180deg); }
 .table th, .table td { padding: 9px 6px; border-bottom: 1px solid #f5f0ff; text-align: left; }
 .table th { color: var(--muted); font-weight: 500; }
 
+/* ---------------------------------------------------------------- 教材资料 */
+.chapter-list { display: grid; gap: 10px; }
+
+.chapter-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  background: #fff;
+  border-radius: var(--r-lg);
+  padding: 14px 15px;
+  box-shadow: var(--shadow-card);
+}
+.chapter-no {
+  flex: 0 0 34px;
+  height: 34px;
+  border-radius: 11px;
+  background: var(--brand-100);
+  color: var(--brand-700);
+  font-size: 13px;
+  font-weight: 800;
+  display: grid;
+  place-items: center;
+}
+.chapter-meta {
+  display: block;
+  margin-top: 5px;
+  font-size: 11px;
+  color: var(--brand-600);
+}
+
+.chapter-title {
+  margin: 2px 4px 0;
+  font-size: 21px;
+  font-weight: 800;
+  line-height: 1.35;
+}
+.chapter-summary {
+  margin: 0 0 16px;
+  padding: 12px 14px;
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--ink-2);
+  background: var(--brand-50);
+  border-radius: 12px;
+}
+
+.kp-item {
+  display: flex;
+  gap: 10px;
+  padding: 11px 0;
+  border-bottom: 1px dashed #f2ecfb;
+}
+.kp-item:last-child { border-bottom: 0; padding-bottom: 0; }
+.kp-no {
+  flex: 0 0 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--brand-100);
+  color: var(--brand-700);
+  font-size: 11px;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+  margin-top: 2px;
+}
+.kp-text { margin: 0; font-size: 13.5px; line-height: 1.85; color: var(--ink-2); }
+
+.ex-item {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  margin-bottom: 10px;
+  background: #fff;
+  overflow: hidden;
+}
+.ex-item:last-child { margin-bottom: 0; }
+.ex-item > summary {
+  display: flex;
+  gap: 9px;
+  align-items: flex-start;
+  padding: 12px 13px;
+  font-size: 13.5px;
+  line-height: 1.7;
+  color: var(--ink);
+}
+.ex-q { flex: 1 1 auto; }
+.ex-hint {
+  flex: 0 0 auto;
+  margin-top: 1px;
+  font-size: 11.5px;
+  color: var(--brand-600);
+}
+.ex-item[open] .ex-hint { color: var(--muted); }
+.ex-item[open] > summary { background: var(--brand-50); }
+.ex-no {
+  flex: 0 0 20px;
+  height: 20px;
+  border-radius: 6px;
+  background: var(--brand-100);
+  color: var(--brand-700);
+  font-size: 11px;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+  margin-top: 2px;
+}
+.ex-answer {
+  padding: 10px 13px 13px 42px;
+  font-size: 13px;
+  line-height: 1.75;
+  color: var(--ink-2);
+  border-top: 1px dashed #f2ecfb;
+}
+.ex-answer p { margin: 4px 0 0; }
+.ex-answer strong {
+  display: inline-block;
+  margin-right: 6px;
+  font-size: 11.5px;
+  color: var(--brand-700);
+}
+
+.chapter-nav {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 18px 0 0;
+}
+.chapter-nav .btn {
+  max-width: 48%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* ---------------------------------------------------------------- 打印 */
 @media print {
   body { background: #fff; }
