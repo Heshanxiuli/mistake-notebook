@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% block bodyclass %}no-tabbar{% endblock %}
 {% block title %}{{ subject.name }}错题 · 错题打印{% endblock %}
 
 {% block header %}
@@ -84,7 +85,7 @@
   {% endif %}
 
   {% if mode == 'select' %}
-    <div class="float-bar">
+    <div class="float-bar no-tab">
       <span class="float-count">
         <svg class="ico"><use href="#i-check"/></svg>
         已选错题 <b id="picked">0</b>
@@ -92,7 +93,7 @@
       <button class="btn btn-ghost" type="submit" form="pick-form">生成错题练习</button>
     </div>
   {% else %}
-    <div class="float-bar single">
+    <div class="float-bar no-tab single">
       <a class="btn btn-ghost" href="?mode=select">
         <svg class="ico"><use href="#i-check"/></svg>
         选题组卷
@@ -107,3 +108,5 @@
   </div>
 {% endif %}
 {% endblock %}
+
+{% block tabbar %}{% endblock %}
