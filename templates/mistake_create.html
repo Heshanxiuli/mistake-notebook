@@ -44,18 +44,31 @@
       图片会原样存下来，打印时一起带上；也可以直接手写题干
     </p>
 
-    <div class="detail-label">选择科目</div>
+    <div class="detail-label">
+      选择科目
+      {% if locked_subject %}<span class="label-pill" style="font-size:11px;padding:4px 10px;">已按资料锁定</span>{% endif %}
+    </div>
     <div class="chips">
       {% with cur=form.subject.value|stringformat:"s" %}
         {% for subject in subjects %}
-          <label class="chip {% if cur == subject.id|stringformat:'s' %}on{% endif %}">
-            <input type="radio" name="subject" value="{{ subject.id }}"
-                   {% if cur == subject.id|stringformat:'s' %}checked{% endif %}>
-            {{ subject.name }}
-          </label>
+          {% if locked_subject and subject.id != locked_subject %}
+            <span class="chip is-locked" aria-disabled="true">{{ subject.name }}</span>
+          {% else %}
+            <label class="chip {% if cur == subject.id|stringformat:'s' %}on{% endif %}">
+              <input type="radio" name="subject" value="{{ subject.id }}"
+                     {% if cur == subject.id|stringformat:'s' %}checked{% endif %}>
+              {{ subject.name }}
+            </label>
+          {% endif %}
         {% endfor %}
       {% endwith %}
     </div>
+    {% if locked_subject %}
+      <p class="quick-tip" style="margin-top:2px;">
+        <svg class="ico"><use href="#i-info"/></svg>
+        这道题是从资料里的练习带过来的，科目固定为当前资料科目，不能再换
+      </p>
+    {% endif %}
 
     <div class="detail-label">
       题干与答案
@@ -71,8 +84,8 @@
     {% endfor %}
   </form>
 
-  <div class="float-bar no-tab">
-    <a class="btn btn-sm" href="{% url 'notebook:home' %}">取消</a>
+  <div class="float-bar no-tab pair">
+    <a class="btn btn-ghost" href="{% url 'notebook:home' %}">取消</a>
     <button class="btn btn-primary" type="submit" form="create-form">
       <svg class="ico"><use href="#i-check"/></svg>
       确认

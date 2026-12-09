@@ -64,17 +64,20 @@
   <section class="panel">
     <h3 class="panel-title"><span class="dot-p"></span>随堂练习</h3>
     {% for item in chapter.exercises %}
-      <details class="ex-item">
-        <summary>
+      <div class="ex-item">
+        <div class="ex-head">
           <span class="ex-no">{{ forloop.counter }}</span>
-          <span class="ex-q">{{ item.q }}</span>
-          <span class="ex-hint">看答案</span>
-        </summary>
-        <div class="ex-answer">
+          <p class="ex-q">{{ item.q }}</p>
+          <a class="ex-add" href="{% url 'notebook:mistake_create' %}?stem={{ item.q|urlencode }}&amp;answer={{ item.answer|urlencode }}{% if item.analysis %}&amp;analysis={{ item.analysis|urlencode }}{% endif %}&amp;subject={{ chapter.subject_id }}">
+            <svg class="ico"><use href="#i-camera"/></svg>加入错题
+          </a>
+        </div>
+        <button type="button" class="ex-toggle" data-answer-toggle aria-expanded="false"><span class="ex-toggle-label">参考答案</span><svg class="ico"><use href="#i-down"/></svg></button>
+        <div class="ex-answer" hidden>
           <p><strong>答案</strong>{{ item.answer }}</p>
           {% if item.analysis %}<p><strong>解析</strong>{{ item.analysis }}</p>{% endif %}
         </div>
-      </details>
+      </div>
     {% empty %}
       <p class="small muted">这一章还没有配练习。</p>
     {% endfor %}
@@ -90,12 +93,7 @@
   {% endif %}
 </div>
 
-<div class="float-bar no-tab single">
-  <a class="btn btn-primary" href="{% url 'notebook:mistake_create' %}">
-    <svg class="ico"><use href="#i-camera"/></svg>
-    将该题加入错题
-  </a>
-</div>
 {% endblock %}
 
 {% block tabbar %}{% endblock %}
+

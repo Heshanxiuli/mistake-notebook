@@ -283,6 +283,55 @@ class LibraryTests(BaseSetUp):
         self.assertContains(resp, "3/10 × 5 表示什么？")
         self.assertContains(resp, "5 个 3/10 相加")
 
+    def test_section_exercise_buttons(self):
+        """练习：加入错题在题干右侧，参考答案在题干下方。"""
+        section = Section.objects.create(
+            chapter=self.renjiao,
+            title="分数乘整数的意义",
+            content="求几个相同加数的和。",
+            exercises=[{"q": "3/10 × 5 表示什么？", "answer": "5 个 3/10 相加"}],
+            sort=1,
+        )
+        self.login()
+        resp = self.client.get(reverse("notebook:section", args=[section.pk]))
+        self.assertContains(resp, "加入错题")
+        self.assertContains(resp, "data-answer-toggle")
+        self.assertContains(resp, "参考答案")
+        self.assertNotContains(resp, "看答案")
+        self.assertNotContains(resp, "class=\"float-bar no-tab single\"")
+
+    def test_create_page_prefills_stem(self):
+        """从练习点「加入错题」，题干、答案和科目带到录入页。"""
+        self.login()
+        resp = self.client.get(
+            reverse("notebook:mistake_create"),
+            {
+                "stem": "3/10 × 5 表示什么？",
+                "answer": "5 个 3/10 相加",
+                "analysis": "相同加数 × 个数",
+                "subject": self.subject.pk,
+            },
+        )
+        self.assertContains(resp, "3/10 × 5 表示什么？")
+        self.assertContains(resp, "5 个 3/10 相加")
+        self.assertContains(resp, "相同加数 × 个数")
+        self.assertEqual(resp.context["form"].initial["subject"], self.subject.pk)
+        self.assertEqual(resp.context["locked_subject"], self.subject.pk)
+
+    def test_locked_subject_cannot_switch(self):
+        """从某科资料进来，其他科目按钮不可点。"""
+        self.login()
+        other = Subject.objects.exclude(pk=self.subject.pk).first()
+        if other is None:
+            other = Subject.objects.create(name="英语", icon="🔤", color="#7C3AED", sort=3)
+        resp = self.client.get(
+            reverse("notebook:mistake_create"),
+            {"stem": "题干", "subject": self.subject.pk},
+        )
+        self.assertContains(resp, "is-locked")
+        self.assertContains(resp, f'value="{self.subject.pk}"')
+        self.assertNotContains(resp, f'value="{other.pk}"')
+
 
 class PaperExportTests(BaseSetUp):
     def test_select_then_create_paper_and_export(self):

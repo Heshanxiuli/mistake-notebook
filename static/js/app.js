@@ -157,6 +157,19 @@
     if (e.key === "Escape") closePickers();
   });
 
+  // ---------------------------------------------------------------- 随堂练习：参考答案折叠
+  document.addEventListener("click", function (e) {
+    var toggle = e.target.closest("[data-answer-toggle]");
+    if (!toggle) return;
+    var card = toggle.closest(".ex-item");
+    var panel = card && card.querySelector(".ex-answer");
+    var isOpen = toggle.getAttribute("aria-expanded") === "true";
+    toggle.setAttribute("aria-expanded", isOpen ? "false" : "true");
+    var label = toggle.querySelector(".ex-toggle-label");
+    if (label) label.textContent = isOpen ? "参考答案" : "收起答案";
+    if (panel) panel.hidden = isOpen;
+  });
+
   // ---------------------------------------------------------------- 分享
   var shareBtn = document.getElementById("share-btn");
   if (shareBtn) {

@@ -224,8 +224,9 @@ def mistake_detail(request, pk):
 def mistake_create(request):
     """错题录入：拍照 / 相册导入 → 选科目年级 → 填答案 → 确认。"""
     profile = get_profile(request.user)
-    subjects = visible_subjects(request.user)
+    subjects = list(visible_subjects(request.user))
     done = None
+    locked_subject = None
     if request.method == "POST":
         form = MistakeQuickForm(request.POST, request.FILES)
         if form.is_valid():
@@ -242,9 +243,23 @@ def mistake_create(request):
         else:
             messages.error(request, "还差一点：选科目，或者上传图片/写题干")
     else:
-        form = MistakeQuickForm(
-            initial={"subject": subjects[0].pk if subjects else None}
-        )
+        initial = {"subject": subjects[0].pk if subjects else None}
+        # 从章节/小节的「加入错题」过来时，把题干、答案、科目一起带进来
+        stem = (request.GET.get("stem") or "").strip()
+        if stem:
+            initial["stem"] = stem[:200]
+
+        answer = (request.GET.get("answer") or "").strip()
+        analysis = (request.GET.get("analysis") or "").strip()
+        if answer:
+            initial["answer"] = answer + (f"\n解析：{analysis}" if analysis else "")
+
+        subject_id = request.GET.get("subject")
+        if subject_id and subject_id.isdigit():
+            if any(s.pk == int(subject_id) for s in subjects):
+                initial["subject"] = int(subject_id)
+                locked_subject = int(subject_id)
+        form = MistakeQuickForm(initial=initial)
 
     return render(
         request,
@@ -256,6 +271,7 @@ def mistake_create(request):
             "subjects": subjects,
             "grade": profile.grade,
             "grades": GRADE_CHOICES,
+            "locked_subject": locked_subject,
         },
     )
 
