@@ -157,6 +157,19 @@
     if (e.key === "Escape") closePickers();
   });
 
+  // ---------------------------------------------------------------- 错题打印：某天超过 3 道时展开更多
+  document.addEventListener("click", function (e) {
+    var more = e.target.closest("[data-more-day]");
+    if (!more) return;
+    var group = more.closest(".date-group");
+    if (!group) return;
+    var open = group.classList.toggle("is-expanded");
+    var count = more.getAttribute("data-more-count") || "";
+    more.innerHTML =
+      '<span class="more-ico"><svg class="ico"><use href="#i-down"/></svg></span>' +
+      (open ? "收起" : "更多错题（" + count + "）");
+  });
+
   // ---------------------------------------------------------------- 随堂练习：参考答案折叠
   document.addEventListener("click", function (e) {
     var toggle = e.target.closest("[data-answer-toggle]");

@@ -96,6 +96,27 @@ class PageTests(BaseSetUp):
         resp = self.client.get(reverse("notebook:subject_detail", args=[self.subject.pk]), {"mode": "select"})
         self.assertContains(resp, "请选择错题")
 
+    def test_subject_detail_folds_extra_mistakes(self):
+        """一天超过 3 道：只摆 3 道，剩下的用「更多错题」展开；列表里不出现答案。"""
+        self.login()
+        for i in range(4):
+            self.make_mistake(title=f"第 {i} 题", stem=f"这是第 {i} 道题的题干", answer=f"答案{i}")
+        resp = self.client.get(reverse("notebook:subject_detail", args=[self.subject.pk]))
+        html = resp.content.decode("utf-8")
+        self.assertContains(resp, "更多错题（1）")
+        self.assertEqual(html.count("is-hidden-extra"), 1)
+        self.assertNotContains(resp, "参考答案")
+        self.assertNotContains(resp, "答案0")
+
+    def test_select_mode_lists_all_mistakes(self):
+        """选题组卷不折叠，四道题都能勾。"""
+        self.login()
+        for i in range(4):
+            self.make_mistake(title=f"第 {i} 题", stem=f"这是第 {i} 道题的题干")
+        resp = self.client.get(reverse("notebook:subject_detail", args=[self.subject.pk]), {"mode": "select"})
+        self.assertEqual(resp.content.decode("utf-8").count("is-hidden-extra"), 0)
+        self.assertContains(resp, "更多错题（1）", count=0)
+
     def test_cannot_open_other_users_mistake(self):
         m = self.make_mistake()
         other = User.objects.create_user(username="other", password="pass12345678")

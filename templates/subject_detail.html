@@ -38,7 +38,7 @@
         </div>
 
         {% for m in group.items %}
-          <article class="quiz-card">
+          <article class="quiz-card{% if mode != 'select' and forloop.counter > 3 %} is-hidden-extra{% endif %}">
             {% if mode == 'select' %}
               <label class="pick" aria-label="选择这道题">
                 <input type="checkbox" name="ids" value="{{ m.id }}" hidden>
@@ -67,20 +67,16 @@
                   <span class="no-img">{{ m.stem|default:"拍照录入的错题" }}</span>
                 {% endif %}
               </a>
-
-              <details>
-                <summary class="quiz-more">
-                  <span class="dot"><svg class="ico"><use href="#i-down"/></svg></span>
-                  更多错题点击展开
-                </summary>
-                <div class="quiz-extra">
-                  <strong>参考答案</strong>
-                  {{ m.answer|default:"还没填参考答案，点「题目详情」补上" }}
-                </div>
-              </details>
             </div>
           </article>
         {% endfor %}
+
+        {% if mode != 'select' and group.items|length > 3 %}
+          <button type="button" class="more-link" data-more-day data-more-count="{{ group.items|length|add:'-3' }}">
+            <span class="more-ico"><svg class="ico"><use href="#i-down"/></svg></span>
+            更多错题（{{ group.items|length|add:"-3" }}）
+          </button>
+        {% endif %}
       </section>
     {% endfor %}
   {% if mode == 'select' %}
