@@ -560,10 +560,42 @@ class PrintPreviewTests(BaseSetUp):
         doc = Document.objects.get()
         page = self.client.get(reverse("notebook:documents"))
         self.assertContains(page, "默认文件夹")
-        self.assertContains(page, doc.title)
+        detail = self.client.get(reverse("notebook:folder_detail", args=[doc.folder.pk]))
+        self.assertContains(detail, doc.title)
+        self.assertContains(detail, self.paper.title)
         file_resp = self.client.get(reverse("notebook:document_download", args=[doc.pk]))
         self.assertEqual(file_resp.status_code, 200)
         self.assertIn("attachment", file_resp["Content-Disposition"])
+
+    def test_folder_delete_moves_documents_to_default(self):
+        folder = Folder.objects.create(owner=self.user, name="期末复习")
+        self.client.post(
+            reverse("notebook:paper_download", args=[self.paper.pk]),
+            {"format": "word", "folder": str(folder.pk)},
+        )
+        doc = Document.objects.get()
+        resp = self.client.post(
+            reverse("notebook:folder_delete", args=[folder.pk]), follow=True
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertFalse(Folder.objects.filter(pk=folder.pk).exists())
+        doc.refresh_from_db()
+        self.assertTrue(doc.folder.is_default)
+
+    def test_default_folder_cannot_be_deleted(self):
+        default = Folder.objects.create(owner=self.user, name="默认文件夹", is_default=True)
+        resp = self.client.post(
+            reverse("notebook:folder_delete", args=[default.pk]), follow=True
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "默认文件夹不能删除")
+        self.assertTrue(Folder.objects.filter(pk=default.pk).exists())
+
+    def test_paper_delete(self):
+        pk = self.paper.pk
+        resp = self.client.post(reverse("notebook:paper_delete", args=[pk]), follow=True)
+        self.assertEqual(resp.status_code, 200)
+        self.assertFalse(Paper.objects.filter(pk=pk).exists())
 
     def test_folder_create(self):
         resp = self.client.post(

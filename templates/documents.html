@@ -19,64 +19,36 @@
 <form class="folder-new" method="post" action="{% url 'notebook:folder_create' %}">
   {% csrf_token %}
   <input class="input" type="text" name="name" maxlength="30" placeholder="新建文件夹，比如「期末复习」">
-  <button class="btn tiny" type="submit">新建</button>
+  <button class="btn btn-sm" type="submit">新建</button>
 </form>
 
 <div class="doc-folders">
   {% for folder in folders %}
     <section class="folder-card">
       <div class="folder-head">
-        <span class="folder-icon"><svg class="ico"><use href="#i-doc"/></svg></span>
-        <span class="row-text">
-          <span class="folder-name">
-            {{ folder.name }}
-            {% if folder.is_default %}<span class="tag tag-warm" style="margin-left:6px;">默认</span>{% endif %}
-          </span>
-          <span class="folder-meta">
-            {{ folder.doc_count }} 个文件{% if folder.is_default and paper_total %} · {{ paper_total }} 份试卷{% endif %}
-          </span>
-        </span>
-        <span class="row-go"><svg class="ico"><use href="#i-next"/></svg></span>
-      </div>
-
-      <div class="doc-rows">
-        {% for doc in folder.documents.all %}
-          <a class="doc-row" href="{% url 'notebook:document_download' doc.pk %}">
-            <span class="doc-fmt {{ doc.fmt }}">{{ doc.get_fmt_display }}</span>
-            <span class="row-text">
-              <span class="name">{{ doc.title }}</span>
-              <span class="meta">{{ doc.size_text }} · {{ doc.created_at|date:"m-d H:i" }}</span>
+        <a class="folder-open" href="{% url 'notebook:folder_detail' folder.pk %}">
+          <span class="folder-icon"><svg class="ico"><use href="#i-doc"/></svg></span>
+          <span class="row-text">
+            <span class="folder-name">
+              {{ folder.name }}
+              {% if folder.is_default %}<span class="tag tag-warm" style="margin-left:6px;">默认</span>{% endif %}
             </span>
-            <span class="row-go"><svg class="ico"><use href="#i-next"/></svg></span>
-          </a>
-        {% empty %}
-          <p class="small muted" style="padding:8px 4px 4px;">这个文件夹还没有导出的文档</p>
-        {% endfor %}
+            <span class="folder-meta">
+              {{ folder.doc_count }} 个文档{% if folder.is_default and paper_total %} · {{ paper_total }} 份试卷{% endif %}
+            </span>
+          </span>
+          <span class="row-go"><svg class="ico"><use href="#i-next"/></svg></span>
+        </a>
+        {% if not folder.is_default %}
+          <form method="post" action="{% url 'notebook:folder_delete' folder.pk %}"
+                data-confirm="删除文件夹「{{ folder.name }}」？里面的文档会挪到默认文件夹，不会丢。">
+            {% csrf_token %}
+            <button class="icon-del" type="submit" aria-label="删除文件夹">
+              <svg class="ico"><use href="#i-trash"/></svg>
+            </button>
+          </form>
+        {% endif %}
       </div>
-
-      {% if folder.is_default %}
-        <div class="folder-split">
-          <span class="folder-split-label">错题卷</span>
-          <span class="folder-split-note">选题组卷生成的练习卷都收在这里</span>
-        </div>
-        <div class="doc-rows">
-          {% for paper in papers %}
-            <a class="doc-row" href="{% url 'notebook:paper_print' paper.id %}">
-              <span class="doc-fmt paper">卷</span>
-              <span class="row-text">
-                <span class="name">{{ paper.title }}</span>
-                <span class="meta">
-                  {{ paper.subject.name|default:"综合" }} · {{ paper.item_count }} 道题 ·
-                  {{ paper.created_at|date:"m-d H:i" }}
-                </span>
-              </span>
-              <span class="row-go"><svg class="ico"><use href="#i-next"/></svg></span>
-            </a>
-          {% empty %}
-            <p class="small muted" style="padding:8px 4px 4px;">还没有试卷，去错题本里选几道题生成第一份练习卷</p>
-          {% endfor %}
-        </div>
-      {% endif %}
     </section>
   {% endfor %}
 </div>

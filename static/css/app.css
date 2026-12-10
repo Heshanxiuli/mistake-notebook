@@ -1423,3 +1423,25 @@ details.menu-card[open] > summary .go .ico { transform: rotate(180deg); }
 .folder-split-label { font-size: 12px; font-weight: 700; color: var(--brand-700); }
 .folder-split-note { font-size: 11px; color: #a08fb8; }
 .doc-fmt.paper { background: #f1ecff; color: var(--brand-700); }
+/* 文档页：文件夹可点、行内删除 */
+.folder-open {
+  display: flex; align-items: center; gap: 12px;
+  flex: 1 1 auto; min-width: 0;
+  text-decoration: none; color: inherit;
+}
+.doc-row-main {
+  display: flex; align-items: center; gap: 10px;
+  flex: 1 1 auto; min-width: 0;
+  text-decoration: none; color: inherit;
+}
+.icon-del {
+  flex: 0 0 auto;
+  width: 30px; height: 30px; border: 0; border-radius: 9px;
+  background: #fbf7ff; color: #b5a5d2;
+  display: grid; place-items: center; cursor: pointer;
+  transition: background .15s ease, color .15s ease;
+}
+.icon-del:hover { background: #ffecec; color: #e05252; }
+.icon-del .ico { width: 17px; height: 17px; }
+.btn.btn-danger { background: #e15b5b; border: 1px solid #e15b5b; color: #fff; }
+

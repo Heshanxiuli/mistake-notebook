@@ -556,6 +556,51 @@ def folder_create(request):
 
 
 @login_required
+def folder_detail(request, pk):
+    """文件夹详情：导出的文档都在这里；默认文件夹还收着全部错题卷。"""
+    folder = get_object_or_404(Folder, pk=pk, owner=request.user)
+    documents = folder.documents.order_by("-created_at")
+    papers = []
+    if folder.is_default:
+        papers = (
+            request.user.papers.select_related("subject")
+            .annotate(item_count=Count("mistakes"))
+            .order_by("-created_at")
+        )
+    return render(
+        request,
+        "documents_folder.html",
+        {
+            "active_tab": "documents",
+            "folder": folder,
+            "documents": documents,
+            "papers": papers,
+            "paper_total": len(papers),
+            "grade": get_profile(request.user).grade,
+        },
+    )
+
+
+@login_required
+@require_POST
+def folder_delete(request, pk):
+    """删文件夹：里面的文档挪回默认文件夹，不跟着一起删。"""
+    folder = get_object_or_404(Folder, pk=pk, owner=request.user)
+    if folder.is_default:
+        messages.warning(request, "默认文件夹不能删除")
+        return redirect("notebook:documents")
+    target = default_folder(request.user)
+    moved = folder.documents.update(folder=target)
+    name = folder.name
+    folder.delete()
+    if moved:
+        messages.success(request, f"已删除文件夹「{name}」，{moved} 个文档挪到默认文件夹")
+    else:
+        messages.success(request, f"已删除文件夹「{name}」")
+    return redirect("notebook:documents")
+
+
+@login_required
 @require_POST
 def paper_create(request):
     """选题组卷页点「生成错题练习」：把勾选的错题打成一卷，直接进打印预览。"""

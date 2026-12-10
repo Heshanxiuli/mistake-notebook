@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% block title %}{{ folder.name }} · 文档{% endblock %}
+
+{% block header %}
+<header class="appbar">
+  <a class="appbar-action" href="{% url 'notebook:documents' %}" aria-label="返回">
+    <svg class="ico"><use href="#i-back"/></svg>
+  </a>
+  <h2 class="appbar-title">{{ folder.name }}</h2>
+  <span class="appbar-action"></span>
+</header>
+{% endblock %}
+
+{% block content %}
+<div class="section-head" style="margin:2px 0 14px;">
+  <span class="label-pill">{{ documents|length }} 个文档{% if folder.is_default %} · {{ paper_total }} 份试卷{% endif %}</span>
+  <span class="section-more">
+    {% if folder.is_default %}导出没选文件夹的都会自动放这里{% else %}导出的文档都在这个文件夹{% endif %}
+  </span>
+</div>
+
+<section class="folder-card">
+  <div class="doc-rows">
+    {% for doc in documents %}
+      <div class="doc-row">
+        <a class="doc-row-main" href="{% url 'notebook:document_download' doc.pk %}">
+          <span class="doc-fmt {{ doc.fmt }}">{{ doc.get_fmt_display }}</span>
+          <span class="row-text">
+            <span class="name">{{ doc.title }}</span>
+            <span class="meta">{{ doc.size_text }} · {{ doc.created_at|date:"m-d H:i" }}</span>
+          </span>
+        </a>
+        <span class="row-go"><svg class="ico"><use href="#i-next"/></svg></span>
+      </div>
+    {% empty %}
+      <p class="small muted" style="padding:10px 4px;">这个文件夹还没有导出的文档</p>
+    {% endfor %}
+  </div>
+
+  {% if folder.is_default %}
+    <div class="folder-split">
+      <span class="folder-split-label">错题卷</span>
+      <span class="folder-split-note">选题组卷生成的练习卷都收在这里</span>
+    </div>
+    <div class="doc-rows">
+      {% for paper in papers %}
+        <div class="doc-row">
+          <a class="doc-row-main" href="{% url 'notebook:paper_print' paper.id %}">
+            <span class="doc-fmt paper">卷</span>
+            <span class="row-text">
+              <span class="name">{{ paper.title }}</span>
+              <span class="meta">
+                {{ paper.subject.name|default:"综合" }} · {{ paper.item_count }} 道题 ·
+                {{ paper.created_at|date:"m-d H:i" }}
+              </span>
+            </span>
+          </a>
+          <form method="post" action="{% url 'notebook:paper_delete' paper.id %}"
+                data-confirm="删除试卷「{{ paper.title }}」？删掉后不能恢复。">
+            {% csrf_token %}
+            <button class="icon-del" type="submit" aria-label="删除试卷">
+              <svg class="ico"><use href="#i-trash"/></svg>
+            </button>
+          </form>
+        </div>
+      {% empty %}
+        <p class="small muted" style="padding:10px 4px;">还没有试卷，去错题本里选几道题生成第一份练习卷</p>
+      {% endfor %}
+    </div>
+  {% endif %}
+</section>
+{% endblock %}

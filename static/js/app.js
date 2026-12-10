@@ -340,3 +340,43 @@
     });
   }
 })();
+
+/* ---------------------------------------------------------------- 通用删除确认 */
+(function () {
+  var dlg = document.getElementById("dlg-confirm");
+  if (!dlg) return;
+  var textEl = document.getElementById("dlg-confirm-text");
+  var okBtn = document.getElementById("dlg-confirm-ok");
+  var pending = null;
+
+  function close() {
+    dlg.hidden = true;
+    pending = null;
+  }
+
+  Array.prototype.forEach.call(document.querySelectorAll("form[data-confirm]"), function (form) {
+    form.addEventListener("submit", function (e) {
+      if (form.dataset.confirmed === "1") {
+        form.dataset.confirmed = "";
+        return;
+      }
+      e.preventDefault();
+      pending = form;
+      textEl.textContent = form.getAttribute("data-confirm") || "确定删除？";
+      dlg.hidden = false;
+    });
+  });
+
+  okBtn.addEventListener("click", function () {
+    var form = pending;
+    close();
+    if (form) {
+      form.dataset.confirmed = "1";
+      form.submit();
+    }
+  });
+
+  dlg.addEventListener("click", function (e) {
+    if (e.target === dlg || e.target.closest("[data-close]")) close();
+  });
+})();

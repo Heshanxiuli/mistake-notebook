@@ -55,6 +55,16 @@
 
   {% block tabbar %}{% include "partials/tabbar.html" %}{% endblock %}
 </div>
+<div class="dialog" id="dlg-confirm" hidden>
+  <div class="dialog-card">
+    <h3 class="dialog-title" id="dlg-confirm-title">确认删除？</h3>
+    <p class="dialog-hint" id="dlg-confirm-text" style="font-size:13px;"></p>
+    <div class="dialog-actions">
+      <button class="btn btn-ghost" type="button" data-close>取消</button>
+      <button class="btn btn-danger" type="button" id="dlg-confirm-ok">删除</button>
+    </div>
+  </div>
+</div>
 <script src="{% static 'js/app.js' %}?v={{ static_ver }}"></script>
 </body>
 </html>

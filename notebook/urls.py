@@ -51,6 +51,8 @@ urlpatterns = [
     # 文档（试卷）与打印预览
     path("documents/", views.documents, name="documents"),
     path("documents/folders/add/", views.folder_create, name="folder_create"),
+    path("documents/folders/<int:pk>/", views.folder_detail, name="folder_detail"),
+    path("documents/folders/<int:pk>/delete/", views.folder_delete, name="folder_delete"),
     path("documents/<int:pk>/file/", views.document_download, name="document_download"),
     path("papers/create/", views.paper_create, name="paper_create"),
     path("papers/<int:pk>/print/", views.paper_print, name="paper_print"),
