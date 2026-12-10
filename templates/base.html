@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#F7F4FF">
   <title>{% block title %}错题整理与导出工具{% endblock %}</title>
-  <link rel="stylesheet" href="{% static 'css/app.css' %}">
+  <link rel="stylesheet" href="{% static 'css/app.css' %}?v={{ static_ver }}">
 </head>
 <body class="{% block bodyclass %}{% endblock %}">
 <svg class="sprite" aria-hidden="true">
@@ -55,6 +55,6 @@
 
   {% block tabbar %}{% include "partials/tabbar.html" %}{% endblock %}
 </div>
-<script src="{% static 'js/app.js' %}"></script>
+<script src="{% static 'js/app.js' %}?v={{ static_ver }}"></script>
 </body>
 </html>
