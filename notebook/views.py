@@ -18,18 +18,28 @@ from django.contrib.auth import login, logout
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import User
 from django.db.models import Count, ProtectedError
-from django.http import HttpResponse, JsonResponse
+from django.core.files.base import ContentFile
+from django.http import FileResponse, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
-from .export import ordered_mistakes, paper_to_text, paper_to_word_html
+from .export import (
+    flatten_groups,
+    group_items,
+    ordered_mistakes,
+    paper_to_pdf,
+    paper_to_text,
+    paper_to_word_html,
+)
 from .forms import LoginForm, MistakeQuickForm, ProfileForm, RegisterForm
 from .models import (
     GRADE_CHOICES,
     VERSION_CHOICES,
     Chapter,
+    Document,
+    Folder,
     KnowledgeTag,
     Mistake,
     Paper,
@@ -44,6 +54,14 @@ from .models import (
 def get_profile(user):
     profile, _ = Profile.objects.get_or_create(user=user)
     return profile
+
+
+def default_folder(user):
+    """取用户的「默认文件夹」，没有就建一个。"""
+    folder = Folder.objects.filter(owner=user, is_default=True).first()
+    if not folder:
+        folder = Folder.objects.create(owner=user, name="默认文件夹", is_default=True)
+    return folder
 
 
 def visible_subjects(user):
@@ -271,7 +289,8 @@ def mistake_create(request):
         else:
             messages.error(request, "还差一点：选科目，或者上传图片/写题干")
     else:
-        initial = {"subject": subjects[0].pk if subjects else None}
+        # 科目默认不选中：由用户按实际情况自行单选，不在进入页面时预选任何科目
+        initial = {}
         # 从章节/小节的「加入错题」过来时，把题干、答案、科目一起带进来
         stem = (request.GET.get("stem") or "").strip()
         if stem:
@@ -481,6 +500,19 @@ def documents(request):
         .annotate(item_count=Count("mistakes"))
         .order_by("-created_at")
     )
+    default_folder(request.user)
+    folders = list(
+        request.user.folders.annotate(doc_count=Count("documents")).order_by(
+            "-is_default", "id"
+        )
+    )
+    docs = list(
+        request.user.documents.select_related("folder", "paper").order_by("-created_at")
+    )
+    docs_by_folder = {}
+    for doc in docs:
+        docs_by_folder.setdefault(doc.folder_id, []).append(doc)
+
     subject_folders = []
     for subject in visible_subjects(request.user):
         subject_folders.append(
@@ -497,11 +529,30 @@ def documents(request):
             "active_tab": "documents",
             "papers": papers,
             "subject_folders": subject_folders,
+            "folders": folders,
+            "docs_by_folder": docs_by_folder,
+            "doc_total": len(docs),
             "grade": get_profile(request.user).grade,
             "grades": GRADE_CHOICES,
             "paper_total": papers.count(),
         },
     )
+
+
+@login_required
+@require_POST
+def folder_create(request):
+    """文档页「新建文件夹」。"""
+    name = (request.POST.get("name") or "").strip()[:30]
+    if not name:
+        messages.warning(request, "文件夹名字不能为空")
+        return redirect("notebook:documents")
+    if Folder.objects.filter(owner=request.user, name=name).exists():
+        messages.warning(request, f"已经有叫「{name}」的文件夹了")
+        return redirect("notebook:documents")
+    Folder.objects.create(owner=request.user, name=name)
+    messages.success(request, f"已新建文件夹「{name}」")
+    return redirect("notebook:documents")
 
 
 @login_required
@@ -530,7 +581,7 @@ def paper_create(request):
 
 @login_required
 def paper_print(request, pk):
-    """打印预览：套卷命名（双击可改）、题型排序、格式选择、导出。"""
+    """打印预览：套卷命名、题型排序、格式·下载、分享到第三方。"""
     paper = get_object_or_404(
         Paper.objects.select_related("subject"), pk=pk, owner=request.user
     )
@@ -542,12 +593,25 @@ def paper_print(request, pk):
             messages.success(request, "试卷名称已更新")
         return redirect("notebook:paper_print", pk=paper.pk)
 
-    items = ordered_mistakes(paper)
-    order = request.GET.get("order", "order")
-    if order == "difficulty":
-        items = sorted(items, key=lambda m: -m.difficulty)
-    elif order == "type":
-        items = sorted(items, key=lambda m: (m.subject.sort, -m.difficulty))
+    group = request.GET.get("group", "order")
+    if group not in ("order", "type", "tag"):
+        group = "order"
+    sort = request.GET.get("sort", "added")
+    if sort not in ("added", "easy"):
+        sort = "added"
+
+    source_items = list(ordered_mistakes(paper))
+    groups = group_items(source_items, group, sort)
+    items = flatten_groups(groups)
+    for index, item in enumerate(items, start=1):
+        item.no = index
+
+    default_folder(request.user)
+    doc_id = request.GET.get("doc")
+    just_exported = None
+    if doc_id and doc_id.isdigit():
+        just_exported = Document.objects.filter(pk=int(doc_id), owner=request.user).first()
+
     return render(
         request,
         "paper_print.html",
@@ -555,36 +619,115 @@ def paper_print(request, pk):
             "active_tab": "documents",
             "paper": paper,
             "items": items,
-            "order": order,
+            "groups": groups,
+            "group": group,
+            "sort": sort,
             "today": timezone.localtime(),
             "fmt": request.GET.get("format", "word"),
+            "folders": request.user.folders.order_by("-is_default", "id"),
+            "just_exported": just_exported,
         },
+    )
+
+
+def _export_payload(paper, fmt, items):
+    """按格式生成 (内容, 扩展名, MIME)。"""
+    subject_name = paper.subject.name if paper.subject else "综合"
+    if fmt == "pdf":
+        return paper_to_pdf(paper.title, subject_name, items), "pdf", "application/pdf"
+    if fmt == "txt":
+        return paper_to_text(paper.title, subject_name, items), "txt", "text/plain; charset=utf-8"
+    return (
+        paper_to_word_html(paper.title, subject_name, items),
+        "doc",
+        "application/msword; charset=utf-8",
+    )
+
+
+@login_required
+@require_POST
+def paper_download(request, pk):
+    """「格式·下载」：选定 Word/PDF 与文件夹，导出后存进「文档」页。"""
+    paper = get_object_or_404(
+        Paper.objects.select_related("subject"), pk=pk, owner=request.user
+    )
+    fmt = request.POST.get("format", "word")
+    if fmt not in ("word", "pdf", "txt"):
+        fmt = "word"
+
+    folder = default_folder(request.user)
+    folder_id = request.POST.get("folder")
+    if folder_id and folder_id.isdigit():
+        chosen = Folder.objects.filter(pk=int(folder_id), owner=request.user).first()
+        if chosen:
+            folder = chosen
+
+    group = request.POST.get("group", "order")
+    sort = request.POST.get("sort", "added")
+    items = flatten_groups(group_items(list(ordered_mistakes(paper)), group, sort))
+
+    content, ext, mime = _export_payload(paper, fmt, items)
+    data = content if isinstance(content, bytes) else content.encode("utf-8")
+    filename = f"{paper.title}.{ext}"
+
+    doc = Document(
+        owner=request.user,
+        folder=folder,
+        paper=paper,
+        title=filename,
+        fmt=fmt,
+        size_bytes=len(data),
+    )
+    doc.file.save(filename, ContentFile(data), save=False)
+    doc.save()
+
+    paper.export_count += 1
+    paper.save(update_fields=["export_count"])
+    messages.success(request, f"已导出到「{folder.name}」：{filename}")
+    return redirect(f"{reverse('notebook:paper_print', args=[paper.pk])}?doc={doc.pk}")
+
+
+@login_required
+def document_download(request, pk):
+    """从「文档」页把导出的文件下载回来。"""
+    doc = get_object_or_404(Document, pk=pk, owner=request.user)
+    mime = {"pdf": "application/pdf", "word": "application/msword"}.get(
+        doc.fmt, "text/plain; charset=utf-8"
+    )
+    return FileResponse(
+        doc.file.open("rb"), as_attachment=True, filename=doc.title, content_type=mime
     )
 
 
 @login_required
 def paper_export(request, pk):
-    """导出 Word / 纯文本。"""
+    """兼容旧入口：直接下载，不落库。"""
     paper = get_object_or_404(
         Paper.objects.select_related("subject"), pk=pk, owner=request.user
     )
     fmt = request.GET.get("format", "word")
-    paper.export_count += 1
-    paper.save(update_fields=["export_count"])
+    if fmt not in ("word", "pdf", "txt"):
+        fmt = "word"
+    items = flatten_groups(
+        group_items(
+            list(ordered_mistakes(paper)),
+            request.GET.get("group", "order"),
+            request.GET.get("sort", "added"),
+        )
+    )
+    content, ext, mime = _export_payload(paper, fmt, items)
 
-    if fmt == "txt":
-        content = paper_to_text(paper)
-        resp = HttpResponse(content, content_type="text/plain; charset=utf-8")
-        filename = safe_download_name(paper.title, "txt")
+    if isinstance(content, bytes):
+        resp = HttpResponse(content, content_type=mime)
     else:
-        content = paper_to_word_html(paper)
-        resp = HttpResponse(content, content_type="application/msword; charset=utf-8")
-        filename = safe_download_name(paper.title, "doc")
+        resp = HttpResponse(content, content_type=mime)
 
-    ext = filename.rsplit(".", 1)[1]
+    filename = safe_download_name(paper.title, ext)
     resp["Content-Disposition"] = (
         f"attachment; filename=paper.{ext}; filename*=UTF-8''{quote(filename)}"
     )
+    paper.export_count += 1
+    paper.save(update_fields=["export_count"])
     return resp
 
 

@@ -2,6 +2,7 @@
 Django>=6.1,<7.0
 djangorestframework>=3.16
 pillow>=11.0
+reportlab>=4.0
 
 # 可选：局域网部署（第 10 章 Nginx + waitress 方式）
 waitress>=3.0

@@ -13,20 +13,55 @@
 {% block content %}
 <div class="section-head" style="margin:2px 0 14px;">
   <span class="label-pill">当前显示 {{ grade }}</span>
-  <span class="section-more">{{ paper_total }} 份试卷</span>
+  <span class="section-more">{{ doc_total }} 个文档 · {{ paper_total }} 份试卷</span>
 </div>
 
-<div class="folder">
-  <span class="folder-icon"><svg class="ico"><use href="#i-doc"/></svg></span>
-  <span class="row-text">
-    <span class="folder-name">试卷</span>
-    <span class="folder-meta">选题组卷生成的练习卷都收在这里</span>
-  </span>
-  <span class="row-go"><svg class="ico"><use href="#i-next"/></svg></span>
+<div class="doc-folders">
+  {% for folder in folders %}
+    <section class="folder-card">
+      <div class="folder-head">
+        <span class="folder-icon"><svg class="ico"><use href="#i-doc"/></svg></span>
+        <span class="row-text">
+          <span class="folder-name">
+            {{ folder.name }}
+            {% if folder.is_default %}<span class="tag tag-warm" style="margin-left:6px;">默认</span>{% endif %}
+          </span>
+          <span class="folder-meta">{{ folder.doc_count }} 个文件</span>
+        </span>
+        <span class="row-go"><svg class="ico"><use href="#i-next"/></svg></span>
+      </div>
+
+      <div class="doc-rows">
+        {% for doc in folder.documents.all %}
+          <a class="doc-row" href="{% url 'notebook:document_download' doc.pk %}">
+            <span class="doc-fmt {{ doc.fmt }}">{{ doc.get_fmt_display }}</span>
+            <span class="row-text">
+              <span class="name">{{ doc.title }}</span>
+              <span class="meta">{{ doc.size_text }} · {{ doc.created_at|date:"m-d H:i" }}</span>
+            </span>
+            <span class="row-go"><svg class="ico"><use href="#i-next"/></svg></span>
+          </a>
+        {% empty %}
+          <p class="small muted" style="padding:8px 4px 4px;">这个文件夹还没有导出的文档</p>
+        {% endfor %}
+      </div>
+    </section>
+  {% endfor %}
+</div>
+
+<form class="folder-new" method="post" action="{% url 'notebook:folder_create' %}">
+  {% csrf_token %}
+  <input class="input" type="text" name="name" maxlength="30" placeholder="新建文件夹，比如「期末复习」">
+  <button class="btn tiny" type="submit">新建</button>
+</form>
+
+<div class="section-head" style="margin:22px 0 10px;">
+  <span class="label-pill">错题卷</span>
+  <span class="section-more">选题组卷生成的练习卷都收在这里</span>
 </div>
 
 {% if papers %}
-  <section class="panel" style="margin-top:14px;padding:4px 14px;">
+  <section class="panel" style="padding:4px 14px;">
     {% for paper in papers %}
       <a class="paper-row" href="{% url 'notebook:paper_print' paper.id %}">
         <span class="folder-icon" style="width:38px;height:38px;border-radius:11px;">

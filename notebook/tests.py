@@ -4,13 +4,16 @@
 """
 
 import base64
+import re
+import shutil
+import tempfile
 
 from django.contrib.auth.models import User
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 
-from .models import Chapter, KnowledgeTag, Mistake, Paper, Section, Subject
+from .models import Chapter, Document, Folder, KnowledgeTag, Mistake, Paper, Section, Subject
 
 PNG_1PX = base64.b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
@@ -157,6 +160,17 @@ class GradeAndSubjectTests(BaseSetUp):
 
 
 class UploadAndCrudTests(BaseSetUp):
+    def test_create_page_has_no_preselected_subject(self):
+        """进入录入页时科目一律不预选，且每个 radio 都是单选、最多只能勾选一个。"""
+        self.login()
+        html = self.client.get(reverse("notebook:mistake_create")).content.decode()
+        radios = re.findall(r"<input[^>]*name=\"subject\"[^>]*>", html)
+        self.assertTrue(radios, "应渲染出科目单选项")
+        for radio in radios:
+            self.assertIn('type="radio"', radio)
+            self.assertNotIn("checked", radio, "进入页面时不应默认选中任何科目")
+        self.assertNotIn('class="chip on"', html, "不应有科目带选中态样式")
+
     def test_create_mistake_with_image(self):
         self.login()
         image = SimpleUploadedFile("q.png", PNG_1PX, content_type="image/png")
@@ -467,3 +481,93 @@ class ApiTests(BaseSetUp):
         self.assertEqual(stats["summary"]["total"], 1)
 
         self.assertEqual(self.client.delete(f"/api/mistakes/{pk}/").status_code, 204)
+
+
+MEDIA_TMP = tempfile.mkdtemp()
+
+
+@override_settings(MEDIA_ROOT=MEDIA_TMP)
+class PrintPreviewTests(BaseSetUp):
+    """打印预览：题型排序、格式·下载、文件夹、文档列表。"""
+
+    @classmethod
+    def tearDownClass(cls):
+        super().tearDownClass()
+        shutil.rmtree(MEDIA_TMP, ignore_errors=True)
+
+    def setUp(self):
+        super().setUp()
+        self.login()
+        self.easy = self.make_mistake(stem="计算：8/9 ÷ 4 等于多少", difficulty=2)
+        self.hard = self.make_mistake(stem="一个圆的直径是 10 厘米，面积是多少？", difficulty=5)
+        self.paper = Paper.objects.create(
+            owner=self.user, title="期末第一套", subject=self.subject
+        )
+        self.paper.mistakes.set([self.easy, self.hard])
+
+    def test_group_by_type_and_sort_easy(self):
+        resp = self.client.get(
+            reverse("notebook:paper_print", args=[self.paper.pk]),
+            {"group": "type", "sort": "easy"},
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "计算题")
+        self.assertContains(resp, "应用题")
+        html = resp.content.decode("utf-8")
+        self.assertLess(html.index("8/9"), html.index("圆的直径"))
+
+    def test_sort_panel_shows_drawer_and_chips(self):
+        resp = self.client.get(reverse("notebook:paper_print", args=[self.paper.pk]))
+        self.assertContains(resp, "分组与排序")
+        self.assertContains(resp, "按知识点")
+        self.assertContains(resp, "由易到难")
+        self.assertContains(resp, 'data-jump="1"')
+        self.assertContains(resp, 'data-jump="2"')
+
+    def test_download_word_saves_into_default_folder(self):
+        resp = self.client.post(
+            reverse("notebook:paper_download", args=[self.paper.pk]),
+            {"format": "word", "group": "order", "sort": "added"},
+            follow=True,
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "已导出到")
+        doc = Document.objects.get()
+        self.assertEqual(doc.fmt, "word")
+        self.assertTrue(doc.folder.is_default)
+        self.assertEqual(doc.folder.name, "默认文件夹")
+        self.assertGreater(doc.size_bytes, 100)
+        self.assertTrue(doc.file.name.endswith(".doc"))
+        self.paper.refresh_from_db()
+        self.assertEqual(self.paper.export_count, 1)
+
+    def test_download_pdf_is_real_pdf(self):
+        folder = Folder.objects.create(owner=self.user, name="期末复习")
+        self.client.post(
+            reverse("notebook:paper_download", args=[self.paper.pk]),
+            {"format": "pdf", "folder": str(folder.pk)},
+        )
+        doc = Document.objects.get()
+        self.assertEqual(doc.fmt, "pdf")
+        self.assertEqual(doc.folder, folder)
+        with doc.file.open("rb") as fh:
+            self.assertEqual(fh.read(4), b"%PDF")
+
+    def test_document_download_and_documents_page(self):
+        self.client.post(
+            reverse("notebook:paper_download", args=[self.paper.pk]), {"format": "word"}
+        )
+        doc = Document.objects.get()
+        page = self.client.get(reverse("notebook:documents"))
+        self.assertContains(page, "默认文件夹")
+        self.assertContains(page, doc.title)
+        file_resp = self.client.get(reverse("notebook:document_download", args=[doc.pk]))
+        self.assertEqual(file_resp.status_code, 200)
+        self.assertIn("attachment", file_resp["Content-Disposition"])
+
+    def test_folder_create(self):
+        resp = self.client.post(
+            reverse("notebook:folder_create"), {"name": "期末复习"}, follow=True
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertTrue(Folder.objects.filter(owner=self.user, name="期末复习").exists())

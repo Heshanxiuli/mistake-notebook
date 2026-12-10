@@ -323,6 +323,86 @@ class Paper(models.Model):
         return sum(m.difficulty for m in self.mistakes.all())
 
 
+class Folder(models.Model):
+    """文档页里的文件夹：默认文件夹 + 用户自建的文件夹。"""
+
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        verbose_name="所属用户",
+        on_delete=models.CASCADE,
+        related_name="folders",
+    )
+    name = models.CharField("文件夹名称", max_length=30)
+    is_default = models.BooleanField("默认文件夹", default=False)
+    created_at = models.DateTimeField("创建时间", auto_now_add=True)
+
+    class Meta:
+        verbose_name = "文档文件夹"
+        verbose_name_plural = "文档文件夹"
+        ordering = ["-is_default", "id"]
+        constraints = [
+            models.UniqueConstraint(fields=["owner", "name"], name="uniq_folder_per_user")
+        ]
+
+    def __str__(self):
+        return self.name
+
+
+class Document(models.Model):
+    """导出到「文档」页的成品文件：Word / PDF / 纯文本。"""
+
+    FORMAT_CHOICES = [
+        ("word", "Word"),
+        ("pdf", "PDF"),
+        ("txt", "纯文本"),
+    ]
+
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        verbose_name="所属用户",
+        on_delete=models.CASCADE,
+        related_name="documents",
+    )
+    folder = models.ForeignKey(
+        Folder,
+        verbose_name="所在文件夹",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="documents",
+    )
+    paper = models.ForeignKey(
+        Paper,
+        verbose_name="来源试卷",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="documents",
+    )
+    title = models.CharField("文件名", max_length=80)
+    fmt = models.CharField("格式", max_length=8, choices=FORMAT_CHOICES, default="word")
+    file = models.FileField("文件", upload_to="documents/%Y/%m/")
+    size_bytes = models.PositiveIntegerField("文件大小", default=0)
+    created_at = models.DateTimeField("导出时间", auto_now_add=True)
+
+    class Meta:
+        verbose_name = "文档"
+        verbose_name_plural = "文档"
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return self.title
+
+    @property
+    def size_text(self):
+        size = self.size_bytes or 0
+        if size >= 1024 * 1024:
+            return f"{size / 1024 / 1024:.1f} MB"
+        if size >= 1024:
+            return f"{size / 1024:.0f} KB"
+        return f"{size} B"
+
+
 class Profile(models.Model):
     """扩展用户档案：区分「学生用户」与「管理员」两种角色。"""
 

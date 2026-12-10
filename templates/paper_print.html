@@ -26,6 +26,28 @@
          placeholder="如：2026-12-09_第一套" aria-label="试卷名称">
 </form>
 
+{% if just_exported %}
+  <div class="result-bar" id="export-result">
+    <span class="result-ico"><svg class="ico"><use href="#i-check"/></svg></span>
+    <span class="result-text">
+      已导出到「{{ just_exported.folder.name|default:"默认文件夹" }}」<br>
+      <span class="small muted">{{ just_exported.title }} · {{ just_exported.size_text }}</span>
+    </span>
+    <span class="result-actions">
+      <a class="btn btn-sm" href="{% url 'notebook:documents' %}">查看文档</a>
+      <a class="btn btn-sm btn-primary" href="{% if paper.subject_id %}{% url 'notebook:subject_detail' paper.subject_id %}{% else %}{% url 'notebook:notebook' %}{% endif %}">继续打印</a>
+    </span>
+  </div>
+{% endif %}
+
+{% if group != 'order' %}
+  <div class="sheet-groups">
+    {% for bucket in groups %}
+      <span class="group-tag">{{ bucket.name }} · {{ bucket.items|length }}</span>
+    {% endfor %}
+  </div>
+{% endif %}
+
 <div class="preview-sheet">
   <h3 class="sheet-title">{{ paper.title }}</h3>
   <p class="sheet-sub">
@@ -33,37 +55,135 @@
   </p>
 
   {% for item in items %}
-    <div class="sheet-item">
-      <span class="no">{{ forloop.counter }}.</span>{{ item.stem }}
-      {% if item.image %}<br><img src="{{ item.image.url }}" alt="第 {{ forloop.counter }} 题">{% endif %}
+    <div class="sheet-item" id="q-{{ item.no }}">
+      <span class="no">{{ item.no }}.</span>{{ item.stem }}
+      {% if item.image %}<br><img src="{{ item.image.url }}" alt="第 {{ item.no }} 题">{% endif %}
     </div>
   {% empty %}
     <p class="small muted" style="text-align:center;padding:60px 0;">这份试卷还没有题目</p>
   {% endfor %}
 </div>
 
-<div class="grid-2">
-  <a class="btn" href="?order={% if order == 'difficulty' %}order{% else %}difficulty{% endif %}&format={{ fmt }}">
+<div class="grid-2 actions">
+  <button class="btn" type="button" id="sort-open">
     <svg class="ico"><use href="#i-sort"/></svg>
-    {% if order == 'difficulty' %}按加入顺序{% else %}题型排序{% endif %}
-  </a>
-  <a class="btn" href="?order={{ order }}&format={% if fmt == 'word' %}txt{% else %}word{% endif %}">
+    题型排序
+  </button>
+  <button class="btn" type="button" id="download-open">
     <svg class="ico"><use href="#i-format"/></svg>
-    格式：{% if fmt == 'word' %}Word{% else %}文本{% endif %}
-  </a>
-  <a class="btn" href="{% url 'notebook:paper_export' paper.pk %}?format={{ fmt }}">
-    <svg class="ico"><use href="#i-export"/></svg>
-    导出到文档
-  </a>
-  <button class="btn" type="button" id="share-btn" data-title="{{ paper.title }}">
+    格式 · 下载
+  </button>
+  <button class="btn" type="button" id="share-open">
     <svg class="ico"><use href="#i-share"/></svg>
     分享到第三方
   </button>
+  <a class="btn" href="{% url 'notebook:documents' %}">
+    <svg class="ico"><use href="#i-doc"/></svg>
+    查看文档
+  </a>
 </div>
 
 <p class="small muted" style="text-align:center;margin:14px 0 0;">
-  默认 Word，可切换成纯文本导出；导出的卷子会留在「文档」页
+  默认导出 Word，也可以选 PDF；导出的卷子会留在「文档」页
 </p>
+
+<!-- 题型排序：悬浮在左侧的分组与排序面板 -->
+<aside class="sort-drawer" id="sort-drawer" aria-hidden="true">
+  <div class="drawer-head">
+    <span>分组与排序</span>
+    <button class="drawer-close" type="button" id="sort-close" aria-label="收起">
+      <svg class="ico"><use href="#i-next"/></svg>
+    </button>
+  </div>
+
+  <div class="seg-tabs">
+    <a class="seg{% if group == 'type' %} is-on{% endif %}" href="?group=type&amp;sort={{ sort }}">按题型</a>
+    <a class="seg{% if group == 'tag' %} is-on{% endif %}" href="?group=tag&amp;sort={{ sort }}">按知识点</a>
+    <a class="seg{% if group == 'order' %} is-on{% endif %}" href="?group=order&amp;sort={{ sort }}">按加入顺序</a>
+  </div>
+
+  <div class="sort-radios">
+    <a class="radio{% if sort == 'added' %} is-on{% endif %}" href="?group={{ group }}&amp;sort=added">
+      <span class="dot"></span>加入顺序
+    </a>
+    <a class="radio{% if sort == 'easy' %} is-on{% endif %}" href="?group={{ group }}&amp;sort=easy">
+      <span class="dot"></span>由易到难
+    </a>
+  </div>
+
+  <div class="drawer-list">
+    {% for bucket in groups %}
+      <div class="sort-group">
+        <span class="group-name">{{ bucket.name }}</span>
+        <div class="num-chips">
+          {% for item in bucket.items %}
+            <a class="num-chip" href="#q-{{ item.no }}" data-jump="{{ item.no }}">{{ item.no }}</a>
+          {% endfor %}
+        </div>
+      </div>
+    {% empty %}
+      <p class="small muted">还没有题目</p>
+    {% endfor %}
+  </div>
+
+  <form class="drawer-add" method="post" action="{% url 'notebook:tag_add' %}">
+    {% csrf_token %}
+    <input class="input" type="text" name="name" maxlength="20" placeholder="新分组 / 知识点名">
+    <button class="btn btn-sm" type="submit">添加分组</button>
+  </form>
+</aside>
+<div class="drawer-mask" id="sort-mask" hidden></div>
+
+<!-- 格式 · 下载 -->
+<div class="dialog" id="dlg-download" hidden>
+  <div class="dialog-card">
+    <h3 class="dialog-title">格式 · 下载</h3>
+    <form method="post" action="{% url 'notebook:paper_download' paper.pk %}" id="download-form">
+      {% csrf_token %}
+      <input type="hidden" name="group" value="{{ group }}">
+      <input type="hidden" name="sort" value="{{ sort }}">
+
+      <p class="dialog-label">选择格式</p>
+      <div class="chip-row" data-format-chips>
+        <label class="chip is-on"><input type="radio" name="format" value="word" checked hidden>Word</label>
+        <label class="chip"><input type="radio" name="format" value="pdf" hidden>PDF</label>
+      </div>
+
+      <p class="dialog-label">保存到</p>
+      <select class="input" name="folder">
+        {% for folder in folders %}
+          <option value="{{ folder.pk }}">{{ folder.name }}{% if folder.is_default %}（默认）{% endif %}</option>
+        {% endfor %}
+      </select>
+      <p class="dialog-hint">也可以在「文档」页新建文件夹，再回来选</p>
+
+      <div class="dialog-actions">
+        <button class="btn btn-ghost" type="button" data-close>取消</button>
+        <button class="btn btn-primary" type="submit">确定下载</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- 分享到第三方 -->
+<div class="dialog" id="dlg-share" hidden>
+  <div class="dialog-card">
+    <h3 class="dialog-title">分享到第三方</h3>
+    <p class="dialog-label">选择软件</p>
+    <div class="chip-row" data-share-apps>
+      <button class="chip is-on" type="button" data-app="微信">微信</button>
+      <button class="chip" type="button" data-app="QQ">QQ</button>
+    </div>
+
+    <p class="dialog-label">选择联系人</p>
+    <div class="share-contacts" data-share-contacts></div>
+
+    <div class="dialog-actions">
+      <button class="btn btn-ghost" type="button" id="copy-link">复制链接</button>
+      <button class="btn btn-primary" type="button" id="send-share">确认发送</button>
+    </div>
+  </div>
+</div>
 {% endblock %}
 
 {% block tabbar %}{% endblock %}

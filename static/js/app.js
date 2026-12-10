@@ -27,6 +27,22 @@
     });
   }
 
+  // ---------------------------------------------------------------- 录入页：科目严格单选（值 + 外观同步）
+  var createForm = document.getElementById("create-form");
+  if (createForm) {
+    var subjectChips = createForm.querySelectorAll(".chips .chip");
+    var syncSubjectChips = function () {
+      Array.prototype.forEach.call(subjectChips, function (chip) {
+        var input = chip.querySelector('input[name="subject"]');
+        chip.classList.toggle("on", !!(input && input.checked));
+      });
+    };
+    createForm.addEventListener("change", function (e) {
+      if (e.target && e.target.name === "subject") syncSubjectChips();
+    });
+    syncSubjectChips();
+  }
+
   // ---------------------------------------------------------------- 选题组卷：计数 / 全选 / 按日期全选
   var pickForm = document.getElementById("pick-form");
   var picked = document.getElementById("picked");
@@ -196,6 +212,130 @@
         });
       } else {
         window.prompt("复制下面的链接分享", location.href);
+      }
+    });
+  }
+})();
+
+/* ---------------------------------------------------------------- 打印预览：排序面板 / 格式下载 / 分享 */
+(function () {
+  var toast = function (msg) {
+    var el = document.createElement("div");
+    el.className = "toast-float";
+    el.textContent = msg;
+    document.body.appendChild(el);
+    setTimeout(function () { el.remove(); }, 1900);
+  };
+
+  var drawer = document.getElementById("sort-drawer");
+  var mask = document.getElementById("sort-mask");
+  var setDrawer = function (open) {
+    if (!drawer) return;
+    drawer.classList.toggle("is-open", open);
+    drawer.setAttribute("aria-hidden", open ? "false" : "true");
+    if (mask) mask.hidden = !open;
+  };
+  var openBtn = document.getElementById("sort-open");
+  var closeBtn = document.getElementById("sort-close");
+  if (openBtn) openBtn.addEventListener("click", function () { setDrawer(true); });
+  if (closeBtn) closeBtn.addEventListener("click", function () { setDrawer(false); });
+  if (mask) mask.addEventListener("click", function () { setDrawer(false); });
+
+  document.addEventListener("click", function (e) {
+    var chip = e.target.closest("[data-jump]");
+    if (!chip) return;
+    e.preventDefault();
+    var target = document.getElementById("q-" + chip.getAttribute("data-jump"));
+    if (!target) return;
+    setDrawer(false);
+    target.scrollIntoView({ behavior: "smooth", block: "center" });
+    target.classList.add("is-flash");
+    setTimeout(function () { target.classList.remove("is-flash"); }, 1200);
+  });
+
+  var bindDialog = function (btnId, dlgId) {
+    var btn = document.getElementById(btnId);
+    var dlg = document.getElementById(dlgId);
+    if (!btn || !dlg) return;
+    btn.addEventListener("click", function () { dlg.hidden = false; });
+    dlg.addEventListener("click", function (e) {
+      if (e.target === dlg || e.target.closest("[data-close]")) dlg.hidden = true;
+    });
+  };
+  bindDialog("download-open", "dlg-download");
+  bindDialog("share-open", "dlg-share");
+
+  var formatChips = document.querySelectorAll("[data-format-chips] .chip");
+  Array.prototype.forEach.call(formatChips, function (chip) {
+    chip.addEventListener("click", function () {
+      Array.prototype.forEach.call(formatChips, function (c) { c.classList.remove("is-on"); });
+      chip.classList.add("is-on");
+    });
+  });
+
+  var CONTACTS = {
+    "微信": ["张老师", "六年级 3 班 家长群", "同桌 小雨"],
+    "QQ": ["数学老师", "错题互助群", "同桌 小雨"]
+  };
+  var currentApp = "微信";
+  var currentContact = "";
+  var contactsBox = document.querySelector("[data-share-contacts]");
+  var renderContacts = function () {
+    if (!contactsBox) return;
+    contactsBox.innerHTML = "";
+    currentContact = "";
+    (CONTACTS[currentApp] || []).forEach(function (name) {
+      var row = document.createElement("div");
+      row.className = "contact-row";
+      var avatar = document.createElement("span");
+      avatar.className = "avatar";
+      avatar.textContent = name.slice(0, 1);
+      var label = document.createElement("span");
+      label.textContent = name;
+      row.appendChild(avatar);
+      row.appendChild(label);
+      row.addEventListener("click", function () {
+        Array.prototype.forEach.call(contactsBox.children, function (c) {
+          c.classList.remove("is-on");
+        });
+        row.classList.add("is-on");
+        currentContact = name;
+      });
+      contactsBox.appendChild(row);
+    });
+  };
+  renderContacts();
+
+  var appBtns = document.querySelectorAll("[data-share-apps] [data-app]");
+  Array.prototype.forEach.call(appBtns, function (btn) {
+    btn.addEventListener("click", function () {
+      Array.prototype.forEach.call(appBtns, function (b) { b.classList.remove("is-on"); });
+      btn.classList.add("is-on");
+      currentApp = btn.getAttribute("data-app");
+      renderContacts();
+    });
+  });
+
+  var sendBtn = document.getElementById("send-share");
+  if (sendBtn) {
+    sendBtn.addEventListener("click", function () {
+      if (!currentContact) { toast("先选一个联系人"); return; }
+      document.getElementById("dlg-share").hidden = true;
+      toast("已通过" + currentApp + "发送给 " + currentContact + "（演示）");
+    });
+  }
+
+  var copyBtn = document.getElementById("copy-link");
+  if (copyBtn) {
+    copyBtn.addEventListener("click", function () {
+      var text = document.title + " " + location.href;
+      if (navigator.clipboard) {
+        navigator.clipboard.writeText(text).then(
+          function () { toast("链接已复制"); },
+          function () { window.prompt("复制下面的链接", location.href); }
+        );
+      } else {
+        window.prompt("复制下面的链接", location.href);
       }
     });
   }
