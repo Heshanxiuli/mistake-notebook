@@ -1415,3 +1415,11 @@ details.menu-card[open] > summary .go .ico { transform: rotate(180deg); }
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .doc-row .meta { font-size: 11px; color: #8b7aa8; }
+.folder-new { margin: 0 0 12px; }
+.folder-split {
+  display: flex; align-items: baseline; gap: 8px;
+  margin: 6px 2px 2px; padding-top: 10px; border-top: 1px dashed #efe7fb;
+}
+.folder-split-label { font-size: 12px; font-weight: 700; color: var(--brand-700); }
+.folder-split-note { font-size: 11px; color: #a08fb8; }
+.doc-fmt.paper { background: #f1ecff; color: var(--brand-700); }
