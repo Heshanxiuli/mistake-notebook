@@ -1168,6 +1168,30 @@ class PrintPreviewTests(BaseSetUp):
         listing = self.client.get(reverse("notebook:documents")).content.decode()
         self.assertIn('id="dlg-confirm-ok">确定<', listing)
 
+    def test_folder_clear_removes_all_documents(self):
+        """点垃圾桶 → 确认弹窗 → 确定，清空这个文件夹里的文档。"""
+        from django.contrib.staticfiles import finders
+
+        self._make_doc("word")
+        self._make_doc("pdf")
+        folder = Folder.objects.get(pk=Document.objects.latest("id").folder_id)
+        self.assertEqual(folder.documents.count(), 2)
+
+        page = self.client.get(reverse("notebook:folder_detail", args=[folder.pk])).content.decode()
+        self.assertIn('id="folder-clear-form"', page)
+        self.assertIn(reverse("notebook:folder_clear", args=[folder.pk]), page)
+        self.assertIn("会一起删掉，文件也会删掉，确定？", page)
+
+        js = open(finders.find("js/app.js"), encoding="utf-8").read()
+        self.assertIn("clearForm.requestSubmit", js)
+
+        resp = self.client.post(
+            reverse("notebook:folder_clear", args=[folder.pk]), follow=True
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(folder.documents.count(), 0)
+        self.assertContains(resp, "已删除 2 个文档")
+
     def _make_doc(self, fmt="word"):
         self.client.post(
             reverse("notebook:paper_download", args=[self.paper.pk]), {"format": fmt}

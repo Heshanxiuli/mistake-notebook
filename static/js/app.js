@@ -630,10 +630,16 @@
 (function () {
   var btn = document.getElementById("folder-batch-toggle");
   var card = document.querySelector(".folder-card");
+  var clearForm = document.getElementById("folder-clear-form");
   if (!btn || !card) return;
   btn.addEventListener("click", function () {
     var on = card.classList.toggle("is-batch");
     btn.classList.toggle("is-on", on);
     btn.setAttribute("aria-pressed", on ? "true" : "false");
+    if (on && clearForm) {
+      // 进删除态的同时弹「取消/确定」，确认了才真的清空这个文件夹
+      if (clearForm.requestSubmit) clearForm.requestSubmit();
+      else clearForm.submit();
+    }
   });
 })();

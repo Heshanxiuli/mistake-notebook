@@ -30,6 +30,11 @@
   </button>
 </div>
 
+<form id="folder-clear-form" method="post" action="{% url 'notebook:folder_clear' folder.pk %}" hidden
+      data-confirm="{% if folder.is_paper %}这个文件夹里的 {{ paper_total }} 份试卷会一起删掉，确定？{% else %}这个文件夹里的 {{ doc_count }} 个文档会一起删掉，文件也会删掉，确定？{% endif %}">
+  {% csrf_token %}
+</form>
+
 {% if folder.is_paper %}
   <section class="folder-card">
     {% for group in paper_groups %}

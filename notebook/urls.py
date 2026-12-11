@@ -53,6 +53,7 @@ urlpatterns = [
     path("documents/folders/add/", views.folder_create, name="folder_create"),
     path("documents/folders/<int:pk>/", views.folder_detail, name="folder_detail"),
     path("documents/folders/<int:pk>/delete/", views.folder_delete, name="folder_delete"),
+    path("documents/folders/<int:pk>/clear/", views.folder_clear, name="folder_clear"),
     path("documents/folders/<int:pk>/rename/", views.folder_rename, name="folder_rename"),
     path("documents/<int:pk>/file/", views.document_download, name="document_download"),
     path("documents/<int:pk>/inline/", views.document_inline, name="document_inline"),

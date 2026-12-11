@@ -627,6 +627,26 @@ def folder_detail(request, pk):
 
 @login_required
 @require_POST
+def folder_clear(request, pk):
+    """文件夹页的垃圾桶入口：确认后清空这个文件夹（试题卷文件夹清空全部试卷）。"""
+    folder = get_object_or_404(Folder, pk=pk, owner=request.user)
+    if folder.is_paper:
+        count = request.user.papers.count()
+        request.user.papers.all().delete()
+        messages.success(request, f"已删除 {count} 份试卷")
+    else:
+        count = 0
+        for doc in folder.documents.all():
+            if doc.file:
+                doc.file.delete(save=False)
+            doc.delete()
+            count += 1
+        messages.success(request, f"已删除 {count} 个文档")
+    return redirect("notebook:folder_detail", pk=folder.pk)
+
+
+@login_required
+@require_POST
 def folder_rename(request, pk):
     """双击文件夹名改名（前端 fetch 调用，回 JSON）。"""
     folder = get_object_or_404(Folder, pk=pk, owner=request.user)
