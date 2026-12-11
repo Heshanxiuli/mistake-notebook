@@ -4,16 +4,13 @@
 {% block header %}
 <header class="appbar">
   <h2 class="appbar-title">文档</h2>
-  <a class="appbar-action" href="{% url 'notebook:notebook' %}" aria-label="新建试卷">
-    <svg class="ico" style="width:22px;height:22px;"><use href="#i-plus"/></svg>
-  </a>
 </header>
 {% endblock %}
 
 {% block content %}
 <div class="section-head" style="margin:2px 0 14px;">
   <span class="label-pill">当前显示 {{ grade }}</span>
-  <span class="section-more">{{ doc_total }} 个文档 · {{ paper_total }} 份试卷</span>
+  <span class="section-more">{{ folder_total }} 个文件夹 · {{ paper_total }} 份试卷</span>
 </div>
 
 <form class="folder-new" method="post" action="{% url 'notebook:folder_create' %}">

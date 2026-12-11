@@ -532,6 +532,7 @@ def documents(request):
             "folders": folders,
             "docs_by_folder": docs_by_folder,
             "doc_total": len(docs),
+            "folder_total": len(folders),
             "grade": get_profile(request.user).grade,
             "grades": GRADE_CHOICES,
             "paper_total": papers.count(),
