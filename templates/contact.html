@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block bodyclass %}no-tabbar{% endblock %}
+{% block title %}联系客服 · 我的{% endblock %}
+
+{% block header %}
+<header class="appbar">
+  <a class="back" href="{% url 'notebook:mine' %}" aria-label="返回">
+    <svg class="ico"><use href="#i-back"/></svg>
+  </a>
+  <h2 class="appbar-title">联系客服</h2>
+  <span style="width:34px"></span>
+</header>
+{% endblock %}
+
+{% block content %}
+<section class="panel">
+  <h3 class="panel-title"><span class="dot-p"></span>客服渠道</h3>
+  <div class="menu-card" style="margin:0;box-shadow:none;">
+    <div class="menu-row" style="cursor:default;">
+      <svg class="ico"><use href="#i-headset"/></svg>邮箱
+      <span class="tag">support@mistake.local</span>
+    </div>
+    <div class="menu-row" style="cursor:default;">
+      <svg class="ico"><use href="#i-info"/></svg>服务时间
+      <span class="tag">工作日 9:00–18:00</span>
+    </div>
+  </div>
+</section>
+
+<section class="panel">
+  <h3 class="panel-title"><span class="dot-p"></span>遇到问题怎么反馈</h3>
+  <p class="about-p" style="margin-bottom:14px;">
+    图片传不上、导出乱码、试卷题目不对，把「时间 + 页面 + 你点了什么」写清楚发邮件，一般 1 个工作日内回复。
+  </p>
+  <a class="btn btn-ghost btn-block" href="mailto:support@mistake.local">写邮件反馈</a>
+</section>
+{% endblock %}
+
+{% block tabbar %}{% endblock %}

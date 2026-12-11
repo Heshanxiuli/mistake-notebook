@@ -1076,6 +1076,11 @@ def changelog(request):
     return render(request, "changelog.html", {"active_tab": "mine"})
 
 
+def contact(request):
+    """联系客服：客服渠道 + 问题反馈说明。"""
+    return render(request, "contact.html", {"active_tab": "mine"})
+
+
 @login_required
 def feedback(request):
     """功能反馈：填表提交，直接发到技术邮箱。"""

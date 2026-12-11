@@ -93,7 +93,7 @@ class AuthTests(BaseSetUp):
 class PageTests(BaseSetUp):
     def test_all_main_pages_ok(self):
         self.login()
-        for name in ["home", "notebook", "documents", "mine", "about", "changelog", "mistake_create"]:
+        for name in ["home", "notebook", "documents", "mine", "about", "changelog", "contact", "mistake_create"]:
             with self.subTest(page=name):
                 self.assertEqual(self.client.get(reverse(f"notebook:{name}")).status_code, 200)
 
@@ -105,7 +105,7 @@ class PageTests(BaseSetUp):
         self.assertIn(reverse("notebook:about"), html)
 
     def test_about_page_intro_and_changelog_link(self):
-        """关于系统页讲清是什么/有哪些功能/怎么操作，文末链到版本迭代页。"""
+        """关于系统页只讲系统本身，客服内容不在这一页。"""
         self.login()
         html = self.client.get(reverse("notebook:about")).content.decode()
         for text in ["关于系统", "这个系统是干什么的", "系统有哪些功能", "怎么操作，功能在哪里"]:
@@ -113,11 +113,25 @@ class PageTests(BaseSetUp):
                 self.assertIn(text, html)
         self.assertIn(reverse("notebook:changelog"), html)
         # 版本迭代入口在整页最后（文末）
-        self.assertGreater(html.index("查看完整版本迭代记录"), html.index('id="contact"'))
-        # 「投诉与疑问」已并入「联系客服」，不再单独成块
+        self.assertGreater(html.index("查看完整版本迭代记录"), html.index("怎么操作，功能在哪里"))
+        # 客服、投诉、反馈表单都不该出现在「关于系统」里
         self.assertNotIn("投诉与疑问", html)
-        self.assertNotIn('id="feedback"', html)
-        self.assertIn("写邮件反馈", html)
+        self.assertNotIn("写邮件反馈", html)
+        self.assertNotIn(reverse("notebook:feedback"), html)
+        self.assertNotIn(reverse("notebook:contact"), html)
+
+    def test_contact_page_is_separate(self):
+        """联系客服单独一页，放渠道与问题反馈说明。"""
+        self.login()
+        resp = self.client.get(reverse("notebook:contact"))
+        html = resp.content.decode()
+        self.assertEqual(resp.status_code, 200)
+        for text in ["联系客服", "客服渠道", "support@mistake.local", "工作日 9:00–18:00", "写邮件反馈"]:
+            with self.subTest(text=text):
+                self.assertIn(text, html)
+        self.assertNotContains(resp, 'class="tabbar"')
+        # 客服页不再顺手塞一遍系统功能介绍
+        self.assertNotIn("系统有哪些功能", html)
 
     def test_changelog_page_has_major_and_minor_versions(self):
         self.login()
@@ -137,6 +151,9 @@ class PageTests(BaseSetUp):
         self.assertNotIn("投诉与疑问", html)
         self.assertIn("功能反馈", html)
         self.assertIn(reverse("notebook:feedback"), html)
+        # 「联系客服」也不再挂锚点，单独一页
+        self.assertIn(reverse("notebook:contact"), html)
+        self.assertNotIn("#contact", html)
 
     def test_feedback_form_blocks_without_confirm(self):
         self.login()
