@@ -25,6 +25,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.csrf import ensure_csrf_cookie
+from django.views.decorators.clickjacking import xframe_options_sameorigin
 from django.views.decorators.http import require_POST
 
 from .export import (
@@ -780,6 +781,7 @@ def _document_response(doc, as_attachment):
 
 
 @login_required
+@xframe_options_sameorigin
 def document_inline(request, pk):
     """App 内直接渲染用：PDF 走浏览器/pdf.js，Word 是 HTML 版 .doc。"""
     doc = get_object_or_404(Document, pk=pk, owner=request.user)

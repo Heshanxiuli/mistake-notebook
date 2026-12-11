@@ -734,6 +734,8 @@ class PrintPreviewTests(BaseSetUp):
         self.assertEqual(inline.status_code, 200)
         self.assertIn("text/html", inline["Content-Type"])
         self.assertFalse(inline["Content-Disposition"].startswith("attachment"))
+        # Firefox 会按 X-Frame-Options 拦同源 iframe，必须是 SAMEORIGIN
+        self.assertEqual(inline["X-Frame-Options"], "SAMEORIGIN")
         download = self.client.get(reverse("notebook:document_download", args=[doc.pk]))
         self.assertTrue(download["Content-Disposition"].startswith("attachment"))
 

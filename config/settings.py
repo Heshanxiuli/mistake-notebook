@@ -63,6 +63,9 @@ MIDDLEWARE = [
 
 ROOT_URLCONF = "config.urls"
 
+# 文档预览用同源 iframe 内嵌 PDF / Word，默认的 DENY 会让 Firefox 直接拦掉
+X_FRAME_OPTIONS = "SAMEORIGIN"
+
 TEMPLATES = [
     {
         "BACKEND": "django.template.backends.django.DjangoTemplates",
