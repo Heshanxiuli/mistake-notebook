@@ -365,14 +365,9 @@ def mistake_create(request):
             mistake = form.save(commit=False)
             mistake.owner = request.user
             mistake.grade = profile.grade
-            # 掌握程度选填：不选就按默认「略懂」；自己写的自定义值优先
-            custom_status = (request.POST.get("status_custom") or "").strip()[:12]
-            status = request.POST.get("status", "")
-            valid_status = dict(Mistake._meta.get_field("status").choices)
-            if custom_status:
-                mistake.status = custom_status
-            else:
-                mistake.status = status if status in valid_status else "vague"
+            # 掌握程度选填：三档固定值，或者用户自己写的那种，统一从 status 进来
+            status = (request.POST.get("status") or "").strip()[:12]
+            mistake.status = status or "vague"
             # 从资料练习点「加入错题」进来才会带上这个标记，拍照/手写录入不算
             mistake.from_library = request.POST.get("from_library") == "1"
             if not mistake.title:
@@ -489,10 +484,28 @@ def tag_add(request):
 @login_required
 @require_POST
 def tag_delete(request, pk):
-    """长按删除标签（前端长按后提交到这里）。"""
+    """删除来源标签（录入页点标签上的「−」、或长按删除）。"""
     tag = get_object_or_404(KnowledgeTag, pk=pk)
     tag.delete()
+    if request.headers.get("x-requested-with") == "fetch":
+        return JsonResponse({"ok": True})
     messages.success(request, "标签已删除")
+    return redirect(request.META.get("HTTP_REFERER") or reverse("notebook:home"))
+
+
+@login_required
+@require_POST
+def tag_rename(request, pk):
+    """双击标签改名，录入页和错题详情都走这里。"""
+    tag = get_object_or_404(KnowledgeTag, pk=pk)
+    name = (request.POST.get("name") or "").strip()[:30]
+    if not name:
+        return JsonResponse({"ok": False, "error": "标签名不能是空的"}, status=400)
+    tag.name = name
+    tag.save(update_fields=["name"])
+    if request.headers.get("x-requested-with") == "fetch":
+        return JsonResponse({"ok": True, "name": tag.name})
+    messages.success(request, f"标签已改名为「{tag.name}」")
     return redirect(request.META.get("HTTP_REFERER") or reverse("notebook:home"))
 
 

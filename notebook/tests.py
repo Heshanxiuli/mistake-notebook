@@ -551,15 +551,15 @@ class UploadAndCrudTests(BaseSetUp):
         self.assertEqual(mistake.status, "vague")
         self.assertEqual(mistake.tags.count(), 0)
 
-    def test_bad_status_falls_back_to_default(self):
-        """乱传掌握程度不会写坏数据。"""
+    def test_custom_status_kept(self):
+        """自己写在掌握程度里的档位照样存得下，不会被折回「略懂」。"""
         self.login()
         self.client.post(
             reverse("notebook:mistake_create"),
-            {"subject": self.subject.pk, "stem": "9 - 4 = ?", "status": "whatever"},
+            {"subject": self.subject.pk, "stem": "9 - 4 = ?", "status": "半懂"},
             follow=True,
         )
-        self.assertEqual(Mistake.objects.latest("id").status, "vague")
+        self.assertEqual(Mistake.objects.latest("id").status, "半懂")
 
     def test_entry_sections_order(self):
         """板块顺序：选择科目 → 错题来源 → 掌握程度 → 题干与答案（题干放最后）。"""
@@ -568,13 +568,15 @@ class UploadAndCrudTests(BaseSetUp):
         pos = [html.index(t) for t in ("选择科目", "错题来源", "掌握程度", "题干与答案")]
         self.assertEqual(pos, sorted(pos), "板块顺序不对")
 
-    def test_entry_has_add_buttons(self):
-        """两个选填板块右边都有「添加」入口，能自己写新标签。"""
+    def test_entry_has_add_and_minus(self):
+        """两个选填板块右边都有「+ 添加」和减号，添加面板里带取消/确认。"""
         self.login()
         html = self.client.get(reverse("notebook:mistake_create")).content.decode()
         self.assertEqual(html.count('class="label-add"'), 2)
-        self.assertIn('name="new_tags"', html)
-        self.assertIn('name="status_custom"', html)
+        self.assertEqual(html.count('class="label-del"'), 2)
+        self.assertEqual(html.count("data-add-ok="), 2)
+        self.assertEqual(html.count("data-add-cancel"), 2)
+        self.assertIn("/rename/", html)
 
     def test_custom_source_and_status(self):
         """自己写的来源和掌握程度都能存下来，来源下次会变成可选标签。"""
@@ -584,8 +586,7 @@ class UploadAndCrudTests(BaseSetUp):
             {
                 "subject": self.subject.pk,
                 "stem": "7 + 7 = ?",
-                "status": "known",
-                "status_custom": "半懂",
+                "status": "半懂",
                 "new_tags": "第三单元测试卷、周测卷",
             },
             follow=True,
@@ -598,6 +599,40 @@ class UploadAndCrudTests(BaseSetUp):
         entry = self.client.get(reverse("notebook:mistake_create")).content.decode()
         self.assertIn("第三单元测试卷", entry)
         self.assertIn("周测卷", entry)
+
+    def test_tag_rename_and_delete_by_fetch(self):
+        """双击改名、减号删除都走 fetch，返回 JSON 不动页面。"""
+        self.login()
+        tag = KnowledgeTag.objects.create(name="练习")
+        resp = self.client.post(
+            reverse("notebook:tag_rename", args=[tag.pk]),
+            {"name": "课后练习"},
+            HTTP_X_REQUESTED_WITH="fetch",
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.json()["name"], "课后练习")
+        tag.refresh_from_db()
+        self.assertEqual(tag.name, "课后练习")
+
+        resp = self.client.post(
+            reverse("notebook:tag_delete", args=[tag.pk]),
+            HTTP_X_REQUESTED_WITH="fetch",
+        )
+        self.assertTrue(resp.json()["ok"])
+        self.assertFalse(KnowledgeTag.objects.filter(pk=tag.pk).exists())
+
+    def test_tag_rename_rejects_empty(self):
+        """名字清空不算改，返回 400 让前端还原。"""
+        self.login()
+        tag = KnowledgeTag.objects.create(name="练习")
+        resp = self.client.post(
+            reverse("notebook:tag_rename", args=[tag.pk]),
+            {"name": "   "},
+            HTTP_X_REQUESTED_WITH="fetch",
+        )
+        self.assertEqual(resp.status_code, 400)
+        tag.refresh_from_db()
+        self.assertEqual(tag.name, "练习")
 
     def test_photo_mistake_only_counts_in_total(self):
         """拍照录入算进「已收录」，但不算进各科资料那一行的数字。"""

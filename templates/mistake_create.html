@@ -80,61 +80,82 @@
     <div class="detail-label">
       错题来源
       <span class="label-pill" style="font-size:11px;padding:4px 10px;">选填</span>
-      <details class="label-add-wrap">
-        <summary class="label-add" aria-label="添加自定义来源">
-          <svg class="ico"><use href="#i-plus"/></svg>添加
-        </summary>
-        <div class="add-panel">
-          <label class="small" for="id_new_tags">新来源名字</label>
-          <input class="input" type="text" name="new_tags" id="id_new_tags"
-                 placeholder="如：第三单元测试卷、周测卷">
-          <p class="small muted" style="margin:6px 0 0;">
-            用顿号或逗号可以一次加几个，点确认后就会出现在上面
-          </p>
-        </div>
-      </details>
+      <div class="label-tools">
+        <details class="label-add-wrap">
+          <summary class="label-add" aria-label="添加自定义来源">
+            <svg class="ico"><use href="#i-plus"/></svg>添加
+          </summary>
+          <div class="add-panel">
+            <label class="small" for="id_new_tags">新来源名字</label>
+            <input class="input" type="text" id="id_new_tags" data-add-input="tag"
+                   placeholder="如：第三单元测试卷">
+            <div class="add-actions">
+              <button class="btn btn-ghost btn-sm" type="button" data-add-cancel>取消</button>
+              <button class="btn btn-primary btn-sm" type="button" data-add-ok="tag">确认</button>
+            </div>
+          </div>
+        </details>
+        <button class="label-del" type="button" data-del-toggle="tag" aria-label="删除来源标签">
+          <svg class="ico"><use href="#i-minus"/></svg>
+        </button>
+      </div>
     </div>
-    <div class="chips">
+    <div class="chips" id="tag-chips" data-kind="tag">
       {% for tag in tags %}
-        <label class="chip">
+        <label class="chip" data-tag-id="{{ tag.pk }}" data-name="{{ tag.name }}" data-saved="1">
           <input type="checkbox" name="tags" value="{{ tag.pk }}">
-          {{ tag.name }}
+          <span class="chip-text" title="双击改名"
+                data-rename-url="{% url 'notebook:tag_rename' tag.pk %}">{{ tag.name }}</span>
+          <button class="chip-del" type="button" data-tag-del
+                  data-del-url="{% url 'notebook:tag_delete' tag.pk %}" aria-label="删除这个标签">
+            <svg class="ico"><use href="#i-minus"/></svg>
+          </button>
         </label>
       {% empty %}
-        <span class="chip is-locked" aria-disabled="true">还没有来源</span>
+        <span class="chip-empty" data-empty>还没有来源，点右上「添加」写一个</span>
       {% endfor %}
     </div>
     <p class="quick-tip" style="margin-top:2px;">
       <svg class="ico"><use href="#i-info"/></svg>
-      练习、周测、期中这些来源可以先不选，之后在错题详情里也能补
+      双击标签能改名；点右边的「−」再点标签上的减号可以删掉不要的
     </p>
 
     <div class="detail-label">
       掌握程度
       <span class="label-pill" style="font-size:11px;padding:4px 10px;">选填</span>
-      <details class="label-add-wrap">
-        <summary class="label-add" aria-label="添加自定义掌握程度">
-          <svg class="ico"><use href="#i-plus"/></svg>添加
-        </summary>
-        <div class="add-panel">
-          <label class="small" for="id_status_custom">新的掌握程度</label>
-          <input class="input" type="text" name="status_custom" id="id_status_custom"
-                 maxlength="12" placeholder="如：半懂、会一点">
-          <p class="small muted" style="margin:6px 0 0;">
-            自己写的这个会盖过上面选的那一项，最多 12 个字
-          </p>
-        </div>
-      </details>
+      <div class="label-tools">
+        <details class="label-add-wrap">
+          <summary class="label-add" aria-label="添加自定义掌握程度">
+            <svg class="ico"><use href="#i-plus"/></svg>添加
+          </summary>
+          <div class="add-panel">
+            <label class="small" for="id_status_custom">新的掌握程度</label>
+            <input class="input" type="text" id="id_status_custom" data-add-input="status"
+                   maxlength="12" placeholder="如：半懂">
+            <div class="add-actions">
+              <button class="btn btn-ghost btn-sm" type="button" data-add-cancel>取消</button>
+              <button class="btn btn-primary btn-sm" type="button" data-add-ok="status">确认</button>
+            </div>
+          </div>
+        </details>
+        <button class="label-del" type="button" data-del-toggle="status" aria-label="删除自定义掌握程度">
+          <svg class="ico"><use href="#i-minus"/></svg>
+        </button>
+      </div>
     </div>
-    <div class="chips">
+    <div class="chips" id="status-chips" data-kind="status">
       {% for value, label in statuses %}
         <label class="chip {% if forloop.first %}on{% endif %}">
           <input type="radio" name="status" value="{{ value }}"
                  {% if forloop.first %}checked{% endif %}>
-          {{ label }}
+          <span class="chip-text">{{ label }}</span>
         </label>
       {% endfor %}
     </div>
+    <p class="quick-tip" style="margin-top:2px;">
+      <svg class="ico"><use href="#i-info"/></svg>
+      三档不够用就自己写一个，最多 12 个字；自己写的也能双击改名
+    </p>
 
     <div class="detail-label">
       题干与答案

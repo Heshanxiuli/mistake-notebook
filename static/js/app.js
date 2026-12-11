@@ -654,3 +654,277 @@
     });
   });
 })();
+
+/* ---------------------------------------------------------------- 录入页：来源 / 掌握程度的加、减、改名 */
+(function () {
+  var form = document.getElementById("create-form");
+  if (!form) return;
+  var csrfEl = form.querySelector("[name=csrfmiddlewaretoken]");
+  var token = csrfEl ? csrfEl.value : "";
+
+  function boxOf(kind) { return document.getElementById(kind + "-chips"); }
+
+  function makeDelBtn() {
+    var b = document.createElement("button");
+    b.type = "button";
+    b.className = "chip-del";
+    b.setAttribute("data-tag-del", "");
+    b.setAttribute("aria-label", "删除这个标签");
+    b.innerHTML = '<svg class="ico"><use href="#i-minus"/></svg>';
+    return b;
+  }
+
+  function makeText(text, renameUrl) {
+    var span = document.createElement("span");
+    span.className = "chip-text";
+    span.textContent = text;
+    if (renameUrl) {
+      span.title = "双击改名";
+      span.setAttribute("data-rename-url", renameUrl);
+    } else {
+      span.title = "双击改名";
+    }
+    return span;
+  }
+
+  function dropEmpty(box) {
+    var empty = box.querySelector("[data-empty]");
+    if (empty) empty.remove();
+  }
+
+  function addTagChip(name) {
+    var box = boxOf("tag");
+    if (!box) return;
+    var exist = box.querySelector('.chip[data-name="' + name.replace(/"/g, '\\"') + '"]');
+    if (exist) {
+      var cb = exist.querySelector("input");
+      if (cb) cb.checked = true;
+      return;
+    }
+    var label = document.createElement("label");
+    label.className = "chip";
+    label.setAttribute("data-name", name);
+    label.setAttribute("data-saved", "0");
+    var input = document.createElement("input");
+    input.type = "checkbox";
+    input.name = "new_tags";
+    input.value = name;
+    input.checked = true;
+    label.appendChild(input);
+    label.appendChild(makeText(name));
+    label.appendChild(makeDelBtn());
+    dropEmpty(box);
+    box.appendChild(label);
+  }
+
+  function addStatusChip(text) {
+    var box = boxOf("status");
+    if (!box) return;
+    var inputs = box.querySelectorAll("input[name=status]");
+    Array.prototype.forEach.call(inputs, function (i) {
+      i.checked = false;
+      i.closest(".chip").classList.remove("on");
+    });
+    var exist = null;
+    Array.prototype.forEach.call(inputs, function (i) {
+      if (i.value === text && i.closest(".chip").getAttribute("data-custom") === "1") exist = i;
+    });
+    if (exist) {
+      exist.checked = true;
+      exist.closest(".chip").classList.add("on");
+      return;
+    }
+    var label = document.createElement("label");
+    label.className = "chip on";
+    label.setAttribute("data-custom", "1");
+    var input = document.createElement("input");
+    input.type = "radio";
+    input.name = "status";
+    input.value = text;
+    input.checked = true;
+    label.appendChild(input);
+    label.appendChild(makeText(text));
+    label.appendChild(makeDelBtn());
+    box.appendChild(label);
+  }
+
+  // 添加面板：确认保留、取消丢掉
+  Array.prototype.forEach.call(document.querySelectorAll("[data-add-ok]"), function (btn) {
+    btn.addEventListener("click", function () {
+      var kind = btn.getAttribute("data-add-ok");
+      var panel = btn.closest(".add-panel");
+      var input = panel.querySelector("[data-add-input]");
+      var text = (input.value || "").trim();
+      if (!text) { input.focus(); return; }
+      text = text.slice(0, kind === "status" ? 12 : 30);
+      if (kind === "status") addStatusChip(text);
+      else addTagChip(text);
+      input.value = "";
+      var wrap = panel.closest("details");
+      if (wrap) wrap.open = false;
+    });
+  });
+
+  Array.prototype.forEach.call(document.querySelectorAll("[data-add-cancel]"), function (btn) {
+    btn.addEventListener("click", function () {
+      var panel = btn.closest(".add-panel");
+      var input = panel.querySelector("[data-add-input]");
+      input.value = "";
+      var wrap = panel.closest("details");
+      if (wrap) wrap.open = false;
+    });
+  });
+
+  // 减号：进删除态，标签上才冒出小减号
+  Array.prototype.forEach.call(document.querySelectorAll("[data-del-toggle]"), function (btn) {
+    btn.addEventListener("click", function () {
+      var box = boxOf(btn.getAttribute("data-del-toggle"));
+      if (!box) return;
+      var on = box.classList.toggle("is-delmode");
+      btn.classList.toggle("is-on", on);
+    });
+  });
+
+  function askConfirm(text) {
+    return new Promise(function (resolve) {
+      var dlg = document.getElementById("dlg-confirm");
+      var ok = document.getElementById("dlg-confirm-ok");
+      var txt = document.getElementById("dlg-confirm-text");
+      if (!dlg || !ok) { resolve(true); return; }
+      if (txt) txt.textContent = text;
+      dlg.hidden = false;
+      function finish(v) {
+        dlg.hidden = true;
+        ok.removeEventListener("click", yes);
+        dlg.removeEventListener("click", no);
+        resolve(v);
+      }
+      function yes() { finish(true); }
+      function no(e) {
+        if (e.target === dlg || e.target.closest("[data-close]")) finish(false);
+      }
+      ok.addEventListener("click", yes);
+      dlg.addEventListener("click", no);
+    });
+  }
+
+  // 点标签上的小减号删掉它
+  document.addEventListener("click", function (e) {
+    var del = e.target.closest(".chip-del");
+    if (!del) return;
+    e.preventDefault();
+    e.stopPropagation();
+    var chip = del.closest(".chip");
+    if (!chip) return;
+    var nameEl = chip.querySelector(".chip-text");
+    var name = nameEl ? nameEl.textContent.trim() : "这个标签";
+    var url = del.getAttribute("data-del-url");
+    var box = chip.parentNode;
+    // 删掉的是当前选中的自定义掌握程度，就把「略懂」补回选中
+    if (box.getAttribute("data-kind") === "status") {
+      var inp = chip.querySelector("input");
+      if (inp && inp.checked) {
+        var first = box.querySelector("input[name=status]");
+        if (first && first !== inp) {
+          first.checked = true;
+          first.closest(".chip").classList.add("on");
+        }
+      }
+    }
+    if (!url) {
+      chip.remove();
+      return;
+    }
+    askConfirm("删除标签「" + name + "」？用过它的错题会一起少掉这个来源。").then(function (ok) {
+      if (!ok) return;
+      fetch(url, {
+        method: "POST",
+        headers: { "X-CSRFToken": token, "X-Requested-With": "fetch" }
+      })
+        .then(function (r) { return r.json(); })
+        .then(function (data) {
+          if (!data.ok) throw new Error(data.error || "删除失败");
+          chip.remove();
+          if (!box.querySelector(".chip")) {
+            var note = document.createElement("span");
+            note.className = "chip-empty";
+            note.setAttribute("data-empty", "");
+            note.textContent = "还没有来源，点右上「添加」写一个";
+            box.appendChild(note);
+          }
+        })
+        .catch(function (err) { window.alert(err.message); });
+    });
+  });
+
+  // 双击标签文字改名
+  function startRename(span) {
+    var chip = span.closest(".chip");
+    var box = chip.parentNode;
+    var fixedStatus = box.getAttribute("data-kind") === "status" &&
+      chip.getAttribute("data-custom") !== "1";
+    if (fixedStatus) return; // 略懂 / 已懂 / 易错 是三档固定值，不给改名
+    var custom = chip.getAttribute("data-saved") !== "1";
+    var url = span.getAttribute("data-rename-url");
+    if (!custom && !url) return;
+    var old = span.textContent.trim();
+    var input = document.createElement("input");
+    input.className = "chip-rename-input";
+    input.value = old;
+    input.maxLength = chip.parentNode.getAttribute("data-kind") === "status" ? 12 : 30;
+    span.replaceWith(input);
+    input.focus();
+    input.select();
+
+    var done = false;
+    function restore() {
+      var back = makeText(old, url);
+      if (input.parentNode) input.replaceWith(back);
+    }
+    function commit() {
+      if (done) return;
+      done = true;
+      var value = input.value.trim();
+      if (!value || value === old) { restore(); return; }
+      if (custom) {
+        var checkbox = chip.querySelector("input");
+        if (checkbox) checkbox.value = value;
+        chip.setAttribute("data-name", value);
+        input.replaceWith(makeText(value, url));
+        return;
+      }
+      fetch(url, {
+        method: "POST",
+        headers: {
+          "X-CSRFToken": token,
+          "X-Requested-With": "fetch",
+          "Content-Type": "application/x-www-form-urlencoded"
+        },
+        body: "name=" + encodeURIComponent(value)
+      })
+        .then(function (r) { return r.json(); })
+        .then(function (data) {
+          if (!data.ok) throw new Error(data.error || "改名失败");
+          chip.setAttribute("data-name", data.name);
+          input.replaceWith(makeText(data.name, url));
+        })
+        .catch(function (err) {
+          restore();
+          window.alert(err.message);
+        });
+    }
+
+    input.addEventListener("keydown", function (ev) {
+      if (ev.key === "Enter") { ev.preventDefault(); commit(); }
+      if (ev.key === "Escape") { done = true; restore(); }
+    });
+    input.addEventListener("blur", commit);
+  }
+
+  document.addEventListener("dblclick", function (e) {
+    var span = e.target.closest(".chip-text");
+    if (!span) return;
+    e.preventDefault();
+    startRename(span);
+  });
+})();
