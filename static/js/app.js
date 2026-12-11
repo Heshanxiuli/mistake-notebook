@@ -530,3 +530,61 @@
     });
   });
 })();
+/* ---------------------------------------------------------------- 文档预览页：Word 就地编辑保存 */
+(function () {
+  var btn = document.getElementById("doc-edit");
+  var frame = document.getElementById("doc-frame");
+  if (!btn || !frame) return;
+  var url = btn.getAttribute("data-save-url");
+  var editing = false;
+  var toast = function (msg) {
+    var el = document.createElement("div");
+    el.className = "toast-float";
+    el.textContent = msg;
+    document.body.appendChild(el);
+    setTimeout(function () { el.remove(); }, 1900);
+  };
+
+  function csrfToken() {
+    var m = document.cookie.match(/(?:^|;\s*)csrftoken=([^;]+)/);
+    return m ? decodeURIComponent(m[1]) : "";
+  }
+  function body() {
+    try { return frame.contentDocument && frame.contentDocument.body; } catch (e) { return null; }
+  }
+
+  btn.addEventListener("click", function () {
+    var b = body();
+    if (!b) return;
+    if (!editing) {
+      editing = true;
+      b.setAttribute("contenteditable", "true");
+      b.style.outline = "none";
+      b.focus();
+      btn.textContent = "保存";
+      btn.classList.add("is-on");
+      toast("可以直接改内容，改完点「保存」");
+      return;
+    }
+    btn.disabled = true;
+    fetch(url, {
+      method: "POST",
+      headers: {
+        "X-CSRFToken": csrfToken(),
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      body: "html=" + encodeURIComponent(b.innerHTML)
+    })
+      .then(function (r) { return r.json(); })
+      .then(function (data) {
+        if (!data.ok) throw new Error(data.error || "保存失败");
+        editing = false;
+        b.removeAttribute("contenteditable");
+        btn.textContent = "编辑";
+        btn.classList.remove("is-on");
+        toast("已保存");
+      })
+      .catch(function (err) { window.alert(err.message); })
+      .then(function () { btn.disabled = false; });
+  });
+})();

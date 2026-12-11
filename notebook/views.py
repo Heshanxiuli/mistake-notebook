@@ -11,6 +11,7 @@
 
 from datetime import timedelta
 from functools import wraps
+from io import BytesIO
 from urllib.parse import quote
 
 from django.contrib import messages
@@ -19,10 +20,11 @@ from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import User
 from django.db.models import Count, ProtectedError
 from django.core.files.base import ContentFile
-from django.http import FileResponse, HttpResponse, JsonResponse
+from django.http import FileResponse, Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
+from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_POST
 
 from .export import (
@@ -756,12 +758,121 @@ def paper_download(request, pk):
 def document_download(request, pk):
     """从「文档」页把导出的文件下载回来。"""
     doc = get_object_or_404(Document, pk=pk, owner=request.user)
-    mime = {"pdf": "application/pdf", "word": "application/msword"}.get(
-        doc.fmt, "text/plain; charset=utf-8"
-    )
+    return _document_response(doc, as_attachment=True)
+
+
+def _document_mime(doc):
+    if doc.fmt == "pdf":
+        return "application/pdf"
+    if doc.fmt == "word":
+        return "text/html; charset=utf-8"
+    return "text/plain; charset=utf-8"
+
+
+def _document_response(doc, as_attachment):
+    filename = doc.title
     return FileResponse(
-        doc.file.open("rb"), as_attachment=True, filename=doc.title, content_type=mime
+        doc.file.open("rb"),
+        as_attachment=as_attachment,
+        filename=filename,
+        content_type=_document_mime(doc),
     )
+
+
+@login_required
+def document_inline(request, pk):
+    """App 内直接渲染用：PDF 走浏览器/pdf.js，Word 是 HTML 版 .doc。"""
+    doc = get_object_or_404(Document, pk=pk, owner=request.user)
+    return _document_response(doc, as_attachment=False)
+
+
+@login_required
+@ensure_csrf_cookie
+def document_view(request, pk):
+    """App 内预览文档：Word/PDF 都不下载，点右上角「下载」才落盘。"""
+    doc = get_object_or_404(
+        Document.objects.select_related("folder", "paper"), pk=pk, owner=request.user
+    )
+    page_numbers = range(1, _pdf_page_count(doc) + 1) if doc.fmt == "pdf" else []
+    return render(
+        request,
+        "document_view.html",
+        {
+            "active_tab": "documents",
+            "doc": doc,
+            "is_pdf": doc.fmt == "pdf",
+            "is_word": doc.fmt == "word",
+            "is_text": doc.fmt == "txt",
+            "page_numbers": page_numbers,
+            "grade": get_profile(request.user).grade,
+        },
+    )
+
+
+def _pdf_page_count(doc):
+    """PDF 页数，读不出来就当 1 页。"""
+    try:
+        import pypdfium2 as pdfium
+
+        pdf = pdfium.PdfDocument(doc.file.path)
+        return max(1, len(pdf))
+    except Exception:
+        return 1
+
+
+@login_required
+def document_page(request, pk, page):
+    """把 PDF 的某一页渲染成图片，App 内直接铺着看。"""
+    doc = get_object_or_404(Document, pk=pk, owner=request.user)
+    if doc.fmt != "pdf":
+        raise Http404("只有 PDF 支持逐页预览")
+    try:
+        import pypdfium2 as pdfium
+
+        pdf = pdfium.PdfDocument(doc.file.path)
+    except Exception:
+        raise Http404("PDF 打不开")
+    index = max(0, min(int(page) - 1, len(pdf) - 1))
+    bitmap = pdf[index].render(scale=2)
+    image = bitmap.to_pil().convert("RGB")
+    buffer = BytesIO()
+    image.save(buffer, "JPEG", quality=88)
+    response = HttpResponse(buffer.getvalue(), content_type="image/jpeg")
+    response["Cache-Control"] = "private, max-age=600"
+    return response
+
+
+@login_required
+@require_POST
+def document_save(request, pk):
+    """Word 文档在 App 内改完内容后写回原文件。"""
+    doc = get_object_or_404(Document, pk=pk, owner=request.user)
+    if doc.fmt != "word":
+        return JsonResponse({"ok": False, "error": "只有 Word 文档支持编辑"}, status=400)
+    body = (request.POST.get("html") or "").strip()
+    if not body:
+        return JsonResponse({"ok": False, "error": "内容不能为空"}, status=400)
+
+    doc.file.open("rb")
+    raw = doc.file.read().decode("utf-8", "ignore")
+    doc.file.close()
+
+    start = raw.find("<body")
+    if start != -1:
+        start = raw.find(">", start) + 1
+    end = raw.find("</body>")
+    if start == -1 or end == -1 or end < start:
+        return JsonResponse({"ok": False, "error": "文档结构异常，无法保存"}, status=400)
+
+    updated = raw[:start] + "\n" + body + "\n" + raw[end:]
+    data = updated.encode("utf-8")
+    # 直接覆盖原文件，避免 FileSystemStorage 生成 xxx_随机后缀 的副本
+    with open(doc.file.path, "wb") as fp:
+        fp.write(data)
+    doc.size_bytes = len(data)
+    doc.save(update_fields=["size_bytes"])
+    return JsonResponse({"ok": True})
+
 
 
 @login_required

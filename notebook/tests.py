@@ -684,4 +684,72 @@ class PrintPreviewTests(BaseSetUp):
         self.assertIn("doc-swipe", html)
         self.assertIn('class="row-go"', html)
         self.assertIn('class="row-del"', html)
+        # 文件夹内部不再显示底部导航
+        self.assertNotIn('class="tabbar"', html)
+
+    def _make_doc(self, fmt="word"):
+        self.client.post(
+            reverse("notebook:paper_download", args=[self.paper.pk]), {"format": fmt}
+        )
+        return Document.objects.latest("id")
+
+    def test_word_document_opens_in_app_with_three_actions(self):
+        doc = self._make_doc("word")
+        default = Folder.objects.get(owner=self.user, is_default=True)
+        detail = self.client.get(reverse("notebook:folder_detail", args=[default.pk]))
+        self.assertContains(
+            detail, reverse("notebook:document_view", args=[doc.pk])
+        )
+
+        page = self.client.get(reverse("notebook:document_view", args=[doc.pk]))
+        html = page.content.decode()
+        self.assertEqual(page.status_code, 200)
+        self.assertIn(reverse("notebook:document_inline", args=[doc.pk]), html)
+        self.assertIn("编辑", html)
+        self.assertIn("下载", html)
+        self.assertIn("转发", html)
+        self.assertNotIn('class="tabbar"', html)
+
+    def test_pdf_document_view_has_no_edit_button(self):
+        doc = self._make_doc("pdf")
+        page = self.client.get(reverse("notebook:document_view", args=[doc.pk]))
+        html = page.content.decode()
+        self.assertNotIn('id="doc-edit"', html)
+        self.assertIn('id="doc-download"', html)
+        self.assertIn('id="share-open"', html)
+        # PDF 走逐页图片预览，不丢给浏览器插件
+        self.assertIn(reverse("notebook:document_page", args=[doc.pk, 1]), html)
+        self.assertNotIn("<iframe", html)
+
+    def test_pdf_page_renders_as_image(self):
+        doc = self._make_doc("pdf")
+        resp = self.client.get(reverse("notebook:document_page", args=[doc.pk, 1]))
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp["Content-Type"], "image/jpeg")
+        self.assertGreater(len(resp.content), 1000)
+
+    def test_document_inline_is_not_attachment(self):
+        doc = self._make_doc("word")
+        inline = self.client.get(reverse("notebook:document_inline", args=[doc.pk]))
+        self.assertEqual(inline.status_code, 200)
+        self.assertIn("text/html", inline["Content-Type"])
+        self.assertFalse(inline["Content-Disposition"].startswith("attachment"))
+        download = self.client.get(reverse("notebook:document_download", args=[doc.pk]))
+        self.assertTrue(download["Content-Disposition"].startswith("attachment"))
+
+    def test_word_document_edit_saves_back(self):
+        doc = self._make_doc("word")
+        resp = self.client.post(
+            reverse("notebook:document_save", args=[doc.pk]),
+            {"html": "<h1>改过的标题</h1><p>改过的正文</p>"},
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertTrue(resp.json()["ok"])
+        doc.refresh_from_db()
+        doc.file.open("rb")
+        content = doc.file.read().decode("utf-8")
+        doc.file.close()
+        self.assertIn("改过的标题", content)
+        self.assertIn("<body", content)
+        self.assertIn("</html>", content)
 

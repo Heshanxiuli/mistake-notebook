@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% block bodyclass %}no-tabbar{% endblock %}
 {% block title %}{{ folder.name }} · 文档{% endblock %}
 
 {% block header %}
@@ -29,7 +30,7 @@
             <span class="row-name-edit" data-rename-url="{% url 'notebook:document_rename' doc.pk %}" title="双击改名">{{ doc.title }}</span>
             <span class="meta">{{ doc.size_text }} · {{ doc.created_at|date:"m-d H:i" }}</span>
           </span>
-          <a class="row-go" href="{% url 'notebook:document_download' doc.pk %}" aria-label="下载文档">
+          <a class="row-go" href="{% url 'notebook:document_view' doc.pk %}" aria-label="打开文档">
             <svg class="ico"><use href="#i-next"/></svg>
           </a>
         </div>
@@ -81,3 +82,5 @@
 
 <p class="small muted" style="margin:14px 4px 0;">双击名字可以改名；向左滑动可以删除；点箭头进入。</p>
 {% endblock %}
+
+{% block tabbar %}{% endblock %}

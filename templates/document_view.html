@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% block bodyclass %}no-tabbar{% endblock %}
+{% block title %}{{ doc.title }}{% endblock %}
+
+{% block header %}
+<header class="appbar">
+  <a class="appbar-action" href="{% url 'notebook:folder_detail' doc.folder.pk %}" aria-label="返回">
+    <svg class="ico"><use href="#i-back"/></svg>
+  </a>
+  <h2 class="appbar-title" style="font-size:16px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">{{ doc.title }}</h2>
+  <span class="appbar-action"></span>
+</header>
+
+<div class="doc-tools">
+  <span class="doc-fmt {{ doc.fmt }}">{{ doc.get_fmt_display }}</span>
+  <span class="doc-tools-meta">{{ doc.size_text }}</span>
+  <span class="doc-tools-actions">
+    {% if is_word %}
+      <button class="tool-btn" type="button" id="doc-edit"
+              data-save-url="{% url 'notebook:document_save' doc.pk %}">编辑</button>
+    {% endif %}
+    <a class="tool-btn" href="{% url 'notebook:document_download' doc.pk %}" id="doc-download">下载</a>
+    <button class="tool-btn" type="button" id="share-open">转发</button>
+  </span>
+</div>
+{% endblock %}
+
+{% block content %}
+{% if is_pdf %}
+  <div class="doc-viewer doc-pages">
+    {% for n in page_numbers %}
+      <img class="doc-page" src="{% url 'notebook:document_page' doc.pk n %}" alt="第 {{ n }} 页" loading="lazy">
+    {% endfor %}
+  </div>
+  <p class="doc-pager">共 {{ page_numbers|length }} 页</p>
+{% else %}
+  <div class="doc-viewer">
+    <iframe class="doc-frame" id="doc-frame" title="{{ doc.title }}"
+            src="{% url 'notebook:document_inline' doc.pk %}"></iframe>
+  </div>
+{% endif %}
+<p class="small muted" style="margin:10px 4px 0;">
+  {% if is_word %}点「编辑」可以直接在页面里改内容，改完记得保存。{% else %}这是 App 内预览，点「下载」才会保存文件。{% endif %}
+</p>
+
+<!-- 转发 -->
+<div class="dialog" id="dlg-share" hidden>
+  <div class="dialog-card">
+    <h3 class="dialog-title">转发到</h3>
+    <p class="dialog-label">选择软件</p>
+    <div class="chip-row" data-share-apps>
+      <button class="chip is-on" type="button" data-app="微信">微信</button>
+      <button class="chip" type="button" data-app="QQ">QQ</button>
+    </div>
+
+    <p class="dialog-label">选择联系人</p>
+    <div class="share-contacts" data-share-contacts></div>
+
+    <div class="dialog-actions">
+      <button class="btn btn-ghost" type="button" id="copy-link">复制链接</button>
+      <button class="btn btn-primary" type="button" id="send-share">确认发送</button>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block tabbar %}{% endblock %}
