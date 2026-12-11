@@ -1009,6 +1009,28 @@ class PrintPreviewTests(BaseSetUp):
         # 文件夹内部不再显示底部导航
         self.assertNotIn('class="tabbar"', html)
 
+    def test_folder_detail_groups_by_date_and_folds_after_three(self):
+        """文件夹里的文件和试卷按日期节点摆，每天最多 3 条，其余折进「更多记录」。"""
+        for fmt in ("word", "pdf", "word", "pdf"):
+            self.client.post(
+                reverse("notebook:paper_download", args=[self.paper.pk]), {"format": fmt}
+            )
+        for i in range(3):
+            Paper.objects.create(owner=self.user, title=f"加练第 {i + 1} 套", subject=self.subject)
+        default = Folder.objects.get(owner=self.user, is_default=True)
+        html = self.client.get(
+            reverse("notebook:folder_detail", args=[default.pk])
+        ).content.decode()
+
+        self.assertIn('class="date-group"', html)
+        self.assertIn('class="date-head"', html)
+        # 4 个文档 + 4 份试卷（setUp 里 1 份 + 新增 3 份），两块各折 1 条
+        self.assertEqual(html.count("is-hidden-extra"), 2)
+        self.assertIn("更多记录（1）", html)
+        self.assertIn('data-more-label="更多记录"', html)
+        # 删除入口还在
+        self.assertEqual(html.count('class="row-del"'), 8)
+
     def _make_doc(self, fmt="word"):
         self.client.post(
             reverse("notebook:paper_download", args=[self.paper.pk]), {"format": fmt}

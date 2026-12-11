@@ -564,14 +564,25 @@ def folder_create(request):
     return redirect("notebook:documents")
 
 
+def group_rows_by_date(rows):
+    """把带 created_at 的记录按本地日期切成节点（顺序沿用入参顺序）。"""
+    groups = []
+    for row in rows:
+        day = timezone.localtime(row.created_at).strftime("%Y-%m-%d")
+        if not groups or groups[-1]["date"] != day:
+            groups.append({"date": day, "items": []})
+        groups[-1]["items"].append(row)
+    return groups
+
+
 @login_required
 def folder_detail(request, pk):
     """文件夹详情：导出的文档都在这里；默认文件夹还收着全部错题卷。"""
     folder = get_object_or_404(Folder, pk=pk, owner=request.user)
-    documents = folder.documents.order_by("-created_at")
+    documents = list(folder.documents.order_by("-created_at"))
     papers = []
     if folder.is_default:
-        papers = (
+        papers = list(
             request.user.papers.select_related("subject")
             .annotate(item_count=Count("mistakes"))
             .order_by("-created_at")
@@ -583,7 +594,10 @@ def folder_detail(request, pk):
             "active_tab": "documents",
             "folder": folder,
             "documents": documents,
+            "doc_count": len(documents),
+            "doc_groups": group_rows_by_date(documents),
             "papers": papers,
+            "paper_groups": group_rows_by_date(papers),
             "paper_total": len(papers),
             "grade": get_profile(request.user).grade,
         },
@@ -1066,15 +1080,6 @@ def doc_traces(request):
             Q(title__icontains=q) | Q(subject__icontains=q) | Q(detail__icontains=q)
         )
 
-    def by_date(rows):
-        groups = []
-        for row in rows:
-            day = timezone.localtime(row.created_at).strftime("%Y-%m-%d")
-            if not groups or groups[-1]["date"] != day:
-                groups.append({"date": day, "items": []})
-            groups[-1]["items"].append(row)
-        return groups
-
     paper_rows = list(traces.filter(kind="paper")[:100])
     download_rows = list(traces.filter(kind="download")[:100])
     return render(
@@ -1083,8 +1088,8 @@ def doc_traces(request):
         {
             "active_tab": "mine",
             "q": q,
-            "paper_groups": by_date(paper_rows),
-            "download_groups": by_date(download_rows),
+            "paper_groups": group_rows_by_date(paper_rows),
+            "download_groups": group_rows_by_date(download_rows),
             "paper_total": traces.filter(kind="paper").count(),
             "download_total": traces.filter(kind="download").count(),
         },
