@@ -405,7 +405,8 @@ class UploadAndCrudTests(BaseSetUp):
         for radio in radios:
             self.assertIn('type="radio"', radio)
             self.assertNotIn("checked", radio, "进入页面时不应默认选中任何科目")
-        self.assertNotIn('class="chip on"', html, "不应有科目带选中态样式")
+        for chip in re.findall(r'<label class="chip[^"]*">\s*<input[^>]*name="subject"', html):
+            self.assertNotIn("on", chip, "不应有科目带选中态样式")
 
     def test_create_mistake_with_image(self):
         self.login()
@@ -495,7 +496,9 @@ class UploadAndCrudTests(BaseSetUp):
         preview.close()
 
         entry = self.client.get(reverse("notebook:mistake_create")).content.decode()
-        self.assertIn('class="shot-preview"', entry)
+        self.assertIn('class="shot-full"', entry)
+        # 已经框选好了，就不再显示那块「已框选好这道题，重新框选」的提示
+        self.assertNotIn("已框选好这道题", entry)
 
         self.client.post(
             reverse("notebook:mistake_create"),
@@ -505,6 +508,58 @@ class UploadAndCrudTests(BaseSetUp):
         mistake = Mistake.objects.latest("id")
         self.assertTrue(mistake.image)
         self.assertEqual(self.client.session.get("pending_crops"), [])
+
+    def test_entry_page_has_optional_source_and_status(self):
+        """录入页有「错题来源」「掌握程度」两个选填板块。"""
+        self.login()
+        KnowledgeTag.objects.create(name="第三单元测试卷")
+        entry = self.client.get(reverse("notebook:mistake_create")).content.decode()
+        self.assertIn("错题来源", entry)
+        self.assertIn("掌握程度", entry)
+        self.assertIn("第三单元测试卷", entry)
+
+    def test_optional_source_and_status_saved(self):
+        """来源标签和掌握程度按用户选的存下来，成功页也按实际选择说话。"""
+        self.login()
+        tag = KnowledgeTag.objects.create(name="周测")
+        resp = self.client.post(
+            reverse("notebook:mistake_create"),
+            {
+                "subject": self.subject.pk,
+                "stem": "12 + 8 = ?",
+                "status": "known",
+                "tags": [tag.pk],
+            },
+            follow=True,
+        )
+        mistake = Mistake.objects.latest("id")
+        self.assertEqual(mistake.status, "known")
+        self.assertIn(tag, mistake.tags.all())
+        body = resp.content.decode()
+        self.assertIn("掌握程度：已懂", body)
+        self.assertNotIn("掌握程度默认「略懂」", body)
+
+    def test_optional_parts_can_be_skipped(self):
+        """两个板块都不填也能提交，掌握程度落到默认值。"""
+        self.login()
+        self.client.post(
+            reverse("notebook:mistake_create"),
+            {"subject": self.subject.pk, "stem": "5 × 6 = ?"},
+            follow=True,
+        )
+        mistake = Mistake.objects.latest("id")
+        self.assertEqual(mistake.status, "vague")
+        self.assertEqual(mistake.tags.count(), 0)
+
+    def test_bad_status_falls_back_to_default(self):
+        """乱传掌握程度不会写坏数据。"""
+        self.login()
+        self.client.post(
+            reverse("notebook:mistake_create"),
+            {"subject": self.subject.pk, "stem": "9 - 4 = ?", "status": "whatever"},
+            follow=True,
+        )
+        self.assertEqual(Mistake.objects.latest("id").status, "vague")
 
     def test_photo_mistake_only_counts_in_total(self):
         """拍照录入算进「已收录」，但不算进各科资料那一行的数字。"""

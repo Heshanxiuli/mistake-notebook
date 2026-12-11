@@ -22,7 +22,9 @@
     <p class="small muted" style="margin:0 0 4px;">
       {{ done.subject.name }} · {{ done.created_at|date:"m 月 d 日 H:i" }}
     </p>
-    <p class="small muted" style="margin:0 0 20px;">掌握程度默认「略懂」，随时可以改</p>
+    <p class="small muted" style="margin:0 0 20px;">
+      掌握程度：{{ done.get_status_display }}{% if done.tags.all %} · 来源：{{ done.tags.all|join:"、" }}{% endif %}，随时可以改
+    </p>
     <div class="grid-2">
       <a class="btn btn-ghost" href="{% url 'notebook:notebook' %}">去错题本</a>
       <a class="btn btn-primary" href="{% url 'notebook:mistake_capture' %}">继续录题</a>
@@ -33,13 +35,16 @@
     {% csrf_token %}
     {% if from_library %}<input type="hidden" name="from_library" value="1">{% endif %}
 
-    <a class="upload-box{% if crops %} has-shot{% endif %}"
-       href="{% url 'notebook:mistake_capture' %}?next={{ request.get_full_path|urlencode }}">
-      <svg class="ico"><use href="#i-camera"/></svg>
-      <strong>{% if crops %}已框选好这道题，重新框选{% else %}拍错题 / 相册导入{% endif %}</strong>
-      <span class="small muted">拍完拖动框选、需要时右转，只留这一道题</span>
-      {% if crops %}<img class="shot-preview" src="{{ crops.0.url }}" alt="已框选的错题">{% endif %}
-    </a>
+    {% if crops %}
+      <img class="shot-full" src="{{ crops.0.url }}" alt="已框选的错题">
+    {% else %}
+      <a class="upload-box"
+         href="{% url 'notebook:mistake_capture' %}?next={{ request.get_full_path|urlencode }}">
+        <svg class="ico"><use href="#i-camera"/></svg>
+        <strong>拍错题 / 相册导入</strong>
+        <span class="small muted">拍完拖动框选、需要时右转，只留这一道题</span>
+      </a>
+    {% endif %}
 
     <p class="quick-tip">
       <svg class="ico"><use href="#i-sparkle"/></svg>
@@ -79,6 +84,39 @@
     {{ form.stem }}
     <div style="height:10px"></div>
     {{ form.answer }}
+
+    <div class="detail-label">
+      错题来源
+      <span class="label-pill" style="font-size:11px;padding:4px 10px;">选填</span>
+    </div>
+    <div class="chips">
+      {% for tag in tags %}
+        <label class="chip">
+          <input type="checkbox" name="tags" value="{{ tag.pk }}">
+          {{ tag.name }}
+        </label>
+      {% empty %}
+        <span class="chip is-locked" aria-disabled="true">还没有来源</span>
+      {% endfor %}
+    </div>
+    <p class="quick-tip" style="margin-top:2px;">
+      <svg class="ico"><use href="#i-info"/></svg>
+      练习、周测、期中这些来源可以先不选，之后在错题详情里也能补
+    </p>
+
+    <div class="detail-label">
+      掌握程度
+      <span class="label-pill" style="font-size:11px;padding:4px 10px;">选填</span>
+    </div>
+    <div class="chips">
+      {% for value, label in statuses %}
+        <label class="chip {% if forloop.first %}on{% endif %}">
+          <input type="radio" name="status" value="{{ value }}"
+                 {% if forloop.first %}checked{% endif %}>
+          {{ label }}
+        </label>
+      {% endfor %}
+    </div>
 
     {{ form.non_field_errors }}
     {% for field in form %}

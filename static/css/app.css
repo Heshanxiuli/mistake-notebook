@@ -1873,3 +1873,7 @@ select.input:invalid { color: #b6abc9; }
 .upload-box .shot-preview {
   width: 100%; border-radius: 12px; display: block; margin-top: 8px;
 }
+.shot-full {
+  width: 100%; display: block; border-radius: var(--r-lg);
+  box-shadow: var(--shadow-card); background: #fff;
+}

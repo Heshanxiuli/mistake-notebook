@@ -360,7 +360,10 @@ def mistake_create(request):
             mistake = form.save(commit=False)
             mistake.owner = request.user
             mistake.grade = profile.grade
-            mistake.status = "vague"
+            # 掌握程度选填：不选就按默认「略懂」
+            status = request.POST.get("status", "")
+            valid_status = dict(Mistake._meta.get_field("status").choices)
+            mistake.status = status if status in valid_status else "vague"
             # 从资料练习点「加入错题」进来才会带上这个标记，拍照/手写录入不算
             mistake.from_library = request.POST.get("from_library") == "1"
             if not mistake.title:
@@ -434,6 +437,8 @@ def mistake_create(request):
             "locked_subject": locked_subject,
             "from_library": from_library,
             "crops": crops,
+            "tags": KnowledgeTag.objects.all(),
+            "statuses": Mistake._meta.get_field("status").choices,
         },
     )
 
