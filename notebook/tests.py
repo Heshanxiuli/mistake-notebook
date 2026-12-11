@@ -165,6 +165,26 @@ class PageTests(BaseSetUp):
         self.assertIn("请先勾选确认", resp.content.decode())
         self.assertEqual(len(mail.outbox), 0)
 
+    def test_feedback_main_issue_has_no_placeholder_option(self):
+        """「请选择一个主要问题」不再作为一个可选项；提示小字在标题下面。"""
+        self.login()
+        html = self.client.get(reverse("notebook:feedback")).content.decode()
+        self.assertNotIn("请选择一个主要问题", html)
+        self.assertNotIn('value="" disabled selected hidden', html)
+        for label in ["错题录入", "文档预览", "其他"]:
+            with self.subTest(label=label):
+                self.assertIn(label, html)
+        # 提示语排在标题之后、输入控件之前
+        for title, hint in [
+            ("主要问题", "先选一个最接近的"),
+            ("详细描述", "时间 + 在哪个页面"),
+            ("期望改进", "选填，你希望它改成什么样"),
+        ]:
+            with self.subTest(field=title):
+                start = html.index(">" + title + "<")
+                self.assertLess(start, html.index(hint))
+                self.assertLess(html.index(hint), html.index("textarea", start) if title != "主要问题" else html.index("<select", start))
+
     @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
     def test_feedback_sends_mail_to_tech(self):
         """填完表提交后，反馈发到技术邮箱 3539827264@qq.com。"""

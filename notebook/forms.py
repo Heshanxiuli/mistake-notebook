@@ -125,7 +125,6 @@ class FeedbackForm(forms.Form):
     """功能反馈：主要问题 / 详细描述 / 期望改进 / 相关截图 / 确认反馈。"""
 
     ISSUE_CHOICES = [
-        ("", "请选择一个主要问题"),
         ("错题录入", "错题录入：传图失败、保存报错、字段不对"),
         ("错题本与检索", "错题本与检索：翻不到、分组或计数不对"),
         ("组卷与导出", "组卷与导出：选题、排序、Word / PDF 格式错乱"),
@@ -138,6 +137,7 @@ class FeedbackForm(forms.Form):
     main_issue = forms.ChoiceField(
         label="主要问题",
         choices=ISSUE_CHOICES,
+        error_messages={"required": "请先选一个主要问题", "invalid_choice": "请从列表里选一个问题"},
         widget=forms.Select(attrs={"class": "input"}),
     )
     detail = forms.CharField(
@@ -159,7 +159,7 @@ class FeedbackForm(forms.Form):
             attrs={
                 "class": "input textarea",
                 "rows": 3,
-                "placeholder": "选填：你希望它改成什么样",
+                "placeholder": "比如：希望 PDF 每页都能正常显示、希望支持批量删除",
             }
         ),
     )

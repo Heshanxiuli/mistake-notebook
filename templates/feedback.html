@@ -34,20 +34,25 @@
   <div class="edit-card">
     <div class="field">
       <label for="{{ form.main_issue.id_for_label }}">主要问题</label>
-      {{ form.main_issue }}
       <p class="field-hint">先选一个最接近的，选「其他」就在下面写清楚</p>
+      <select class="input" name="{{ form.main_issue.html_name }}" id="{{ form.main_issue.id_for_label }}" required>
+        {% for value, label in form.main_issue.field.choices %}
+          <option value="{{ value }}">{{ label }}</option>
+        {% endfor %}
+      </select>
       {% if form.main_issue.errors %}<p class="field-error">{{ form.main_issue.errors.0 }}</p>{% endif %}
     </div>
 
     <div class="field">
       <label for="{{ form.detail.id_for_label }}">详细描述</label>
-      {{ form.detail }}
       <p class="field-hint">时间 + 在哪个页面 + 点了什么 + 看到什么，写得越具体越好修</p>
+      {{ form.detail }}
       {% if form.detail.errors %}<p class="field-error">{{ form.detail.errors.0 }}</p>{% endif %}
     </div>
 
     <div class="field">
       <label for="{{ form.expectation.id_for_label }}">期望改进</label>
+      <p class="field-hint">选填，你希望它改成什么样</p>
       {{ form.expectation }}
       {% if form.expectation.errors %}<p class="field-error">{{ form.expectation.errors.0 }}</p>{% endif %}
     </div>
