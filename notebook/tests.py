@@ -561,6 +561,44 @@ class UploadAndCrudTests(BaseSetUp):
         )
         self.assertEqual(Mistake.objects.latest("id").status, "vague")
 
+    def test_entry_sections_order(self):
+        """板块顺序：选择科目 → 错题来源 → 掌握程度 → 题干与答案（题干放最后）。"""
+        self.login()
+        html = self.client.get(reverse("notebook:mistake_create")).content.decode()
+        pos = [html.index(t) for t in ("选择科目", "错题来源", "掌握程度", "题干与答案")]
+        self.assertEqual(pos, sorted(pos), "板块顺序不对")
+
+    def test_entry_has_add_buttons(self):
+        """两个选填板块右边都有「添加」入口，能自己写新标签。"""
+        self.login()
+        html = self.client.get(reverse("notebook:mistake_create")).content.decode()
+        self.assertEqual(html.count('class="label-add"'), 2)
+        self.assertIn('name="new_tags"', html)
+        self.assertIn('name="status_custom"', html)
+
+    def test_custom_source_and_status(self):
+        """自己写的来源和掌握程度都能存下来，来源下次会变成可选标签。"""
+        self.login()
+        self.client.post(
+            reverse("notebook:mistake_create"),
+            {
+                "subject": self.subject.pk,
+                "stem": "7 + 7 = ?",
+                "status": "known",
+                "status_custom": "半懂",
+                "new_tags": "第三单元测试卷、周测卷",
+            },
+            follow=True,
+        )
+        mistake = Mistake.objects.latest("id")
+        self.assertEqual(mistake.status, "半懂")
+        names = set(mistake.tags.values_list("name", flat=True))
+        self.assertEqual(names, {"第三单元测试卷", "周测卷"})
+
+        entry = self.client.get(reverse("notebook:mistake_create")).content.decode()
+        self.assertIn("第三单元测试卷", entry)
+        self.assertIn("周测卷", entry)
+
     def test_photo_mistake_only_counts_in_total(self):
         """拍照录入算进「已收录」，但不算进各科资料那一行的数字。"""
         self.login()

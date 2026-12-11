@@ -23,7 +23,7 @@
       {{ done.subject.name }} · {{ done.created_at|date:"m 月 d 日 H:i" }}
     </p>
     <p class="small muted" style="margin:0 0 20px;">
-      掌握程度：{{ done.get_status_display }}{% if done.tags.all %} · 来源：{{ done.tags.all|join:"、" }}{% endif %}，随时可以改
+      掌握程度：{{ done.get_status_display }}{% if done.tags.all %} · 来源：{{ done.tags.all|join:"、" }}{% endif %}，在错题本里随时可以改
     </p>
     <div class="grid-2">
       <a class="btn btn-ghost" href="{% url 'notebook:notebook' %}">去错题本</a>
@@ -78,16 +78,21 @@
     {% endif %}
 
     <div class="detail-label">
-      题干与答案
-      <span class="label-pill" style="font-size:11px;padding:4px 10px;">{{ grade }}</span>
-    </div>
-    {{ form.stem }}
-    <div style="height:10px"></div>
-    {{ form.answer }}
-
-    <div class="detail-label">
       错题来源
       <span class="label-pill" style="font-size:11px;padding:4px 10px;">选填</span>
+      <details class="label-add-wrap">
+        <summary class="label-add" aria-label="添加自定义来源">
+          <svg class="ico"><use href="#i-plus"/></svg>添加
+        </summary>
+        <div class="add-panel">
+          <label class="small" for="id_new_tags">新来源名字</label>
+          <input class="input" type="text" name="new_tags" id="id_new_tags"
+                 placeholder="如：第三单元测试卷、周测卷">
+          <p class="small muted" style="margin:6px 0 0;">
+            用顿号或逗号可以一次加几个，点确认后就会出现在上面
+          </p>
+        </div>
+      </details>
     </div>
     <div class="chips">
       {% for tag in tags %}
@@ -107,6 +112,19 @@
     <div class="detail-label">
       掌握程度
       <span class="label-pill" style="font-size:11px;padding:4px 10px;">选填</span>
+      <details class="label-add-wrap">
+        <summary class="label-add" aria-label="添加自定义掌握程度">
+          <svg class="ico"><use href="#i-plus"/></svg>添加
+        </summary>
+        <div class="add-panel">
+          <label class="small" for="id_status_custom">新的掌握程度</label>
+          <input class="input" type="text" name="status_custom" id="id_status_custom"
+                 maxlength="12" placeholder="如：半懂、会一点">
+          <p class="small muted" style="margin:6px 0 0;">
+            自己写的这个会盖过上面选的那一项，最多 12 个字
+          </p>
+        </div>
+      </details>
     </div>
     <div class="chips">
       {% for value, label in statuses %}
@@ -117,6 +135,14 @@
         </label>
       {% endfor %}
     </div>
+
+    <div class="detail-label">
+      题干与答案
+      <span class="label-pill" style="font-size:11px;padding:4px 10px;">{{ grade }}</span>
+    </div>
+    {{ form.stem }}
+    <div style="height:10px"></div>
+    {{ form.answer }}
 
     {{ form.non_field_errors }}
     {% for field in form %}

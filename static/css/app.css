@@ -797,6 +797,32 @@ select.input { appearance: none; background-image: linear-gradient(45deg, transp
 }
 .detail-label .plus .ico { width: 11px; height: 11px; stroke-width: 2.6; }
 
+/* 录入页：「选填」右边的 + 添加 */
+.label-add-wrap { margin-left: auto; position: relative; }
+.label-add {
+  display: inline-flex; align-items: center; gap: 3px;
+  padding: 4px 10px 4px 7px;
+  border: 1px dashed #cbb8f6;
+  border-radius: 999px;
+  background: #fff;
+  color: var(--brand-600);
+  font-size: 12px; font-weight: 600;
+  cursor: pointer; list-style: none;
+}
+.label-add::-webkit-details-marker { display: none; }
+.label-add .ico { width: 11px; height: 11px; stroke-width: 2.6; }
+.label-add-wrap[open] .label-add { background: var(--brand-100); border-style: solid; }
+.add-panel {
+  position: absolute; right: 0; top: calc(100% + 8px);
+  width: 232px; z-index: 20;
+  padding: 12px 14px;
+  background: #fff;
+  border: 1px solid #eee6fb;
+  border-radius: 14px;
+  box-shadow: 0 14px 32px rgba(120, 88, 200, 0.16);
+}
+.add-panel .input { font-size: 13px; padding: 9px 11px; }
+
 .answer-box {
   border: 1px solid #ece5fa;
   border-radius: var(--r-md);

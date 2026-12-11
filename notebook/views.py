@@ -245,7 +245,7 @@ def mistake_detail(request, pk):
         mistake.title = (request.POST.get("stem", "").strip() or mistake.title)[:80]
         mistake.answer = request.POST.get("answer", "").strip()
         status = request.POST.get("status", "")
-        if status in dict(Mistake._meta.get_field("status").choices):
+        if status and len(status) <= 12:
             mistake.status = status
         if request.FILES.get("image"):
             mistake.image = request.FILES["image"]
@@ -260,6 +260,11 @@ def mistake_detail(request, pk):
         messages.success(request, "错题已保存")
         return redirect("notebook:mistake_detail", pk=mistake.pk)
 
+    # 自己写的掌握程度不在三档里，也当成一个选项显示出来，别让它没了
+    statuses = list(Mistake._meta.get_field("status").choices)
+    if mistake.status not in dict(statuses):
+        statuses.append((mistake.status, mistake.status))
+
     return render(
         request,
         "mistake_detail.html",
@@ -268,7 +273,7 @@ def mistake_detail(request, pk):
             "mistake": mistake,
             "tags": KnowledgeTag.objects.all(),
             "tag_ids": set(mistake.tags.values_list("id", flat=True)),
-            "statuses": Mistake._meta.get_field("status").choices,
+            "statuses": statuses,
         },
     )
 
@@ -360,10 +365,14 @@ def mistake_create(request):
             mistake = form.save(commit=False)
             mistake.owner = request.user
             mistake.grade = profile.grade
-            # 掌握程度选填：不选就按默认「略懂」
+            # 掌握程度选填：不选就按默认「略懂」；自己写的自定义值优先
+            custom_status = (request.POST.get("status_custom") or "").strip()[:12]
             status = request.POST.get("status", "")
             valid_status = dict(Mistake._meta.get_field("status").choices)
-            mistake.status = status if status in valid_status else "vague"
+            if custom_status:
+                mistake.status = custom_status
+            else:
+                mistake.status = status if status in valid_status else "vague"
             # 从资料练习点「加入错题」进来才会带上这个标记，拍照/手写录入不算
             mistake.from_library = request.POST.get("from_library") == "1"
             if not mistake.title:
@@ -392,6 +401,14 @@ def mistake_create(request):
             else:
                 mistake.save()
                 form.save_tags(mistake)
+                # 录入页「+ 添加」自己写的新来源，顺手建出来挂上，下次就在列表里
+                for name in re.split(r"[，,、;；\s]+", request.POST.get("new_tags", "")):
+                    name = name.strip()[:30]
+                    if name:
+                        tag = KnowledgeTag.objects.filter(name=name).first()
+                        if tag is None:
+                            tag = KnowledgeTag.objects.create(name=name)
+                        mistake.tags.add(tag)
                 done = mistake
                 messages.success(request, "错题已收录")
             # 用掉的裁剪图删掉，只留图片副本在原错题上

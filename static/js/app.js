@@ -643,3 +643,14 @@
     }
   });
 })();
+
+/* 录入页「+ 添加」小面板：点外面就收起来 */
+(function () {
+  var wraps = document.querySelectorAll(".label-add-wrap");
+  if (!wraps.length) return;
+  document.addEventListener("click", function (e) {
+    wraps.forEach(function (w) {
+      if (w.open && !w.contains(e.target)) w.open = false;
+    });
+  });
+})();

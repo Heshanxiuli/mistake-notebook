@@ -139,7 +139,8 @@ class MistakeViewSet(viewsets.ModelViewSet):
     def toggle_status(self, request, pk=None):
         mistake = self.get_object()
         cycle = {"vague": "known", "known": "error", "error": "vague"}
-        mistake.status = cycle[mistake.status]
+        # 用户自己写的掌握程度不在三个档里，流转时按「略懂」起步
+        mistake.status = cycle.get(mistake.status, "vague")
         mistake.save(update_fields=["status", "updated_at"])
         return Response(
             {"id": mistake.id, "status": mistake.status, "label": mistake.get_status_display()}
