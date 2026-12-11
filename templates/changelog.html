@@ -1,0 +1,122 @@
+{% extends "base.html" %}
+{% block bodyclass %}no-tabbar{% endblock %}
+{% block title %}版本迭代记录 · 错题整理{% endblock %}
+
+{% block header %}
+<header class="appbar">
+  <a class="back" href="{% url 'notebook:about' %}" aria-label="返回">
+    <svg class="ico"><use href="#i-back"/></svg>
+  </a>
+  <h2 class="appbar-title">版本迭代记录</h2>
+  <span style="width:34px"></span>
+</header>
+{% endblock %}
+
+{% block content %}
+<p class="about-p" style="margin:2px 0 16px;">
+  按大版本分组，每个大版本下面列小版本补的细节。最新的在最上面。
+</p>
+
+<div class="version-block">
+  <div class="version-head">
+    <span class="version-tag">v2.x</span>
+    <div>
+      <h3 class="version-name">文档中心</h3>
+      <p class="version-note">从「能导出」升级成「导出后能管、能看、能改」</p>
+    </div>
+  </div>
+
+  <div class="version-item">
+    <div class="version-item-head"><b>v2.4</b><span>编辑资料独立成页</span></div>
+    <ul class="version-list">
+      <li>「我的」右上角编辑资料按钮去掉，铅笔改为跳独立编辑页，页内不再展开表单</li>
+      <li>新增「性别」字段（未填写 / 男 / 女），排在头像之后</li>
+      <li>选完头像立即在页面内预览，不用先保存再回来看</li>
+    </ul>
+  </div>
+
+  <div class="version-item">
+    <div class="version-item-head"><b>v2.3</b><span>App 内文档预览</span></div>
+    <ul class="version-list">
+      <li>Word 文档点箭头即可在 App 内查看，右上角「编辑 / 下载 / 转发」</li>
+      <li>Word 支持页内直接改内容并写回原文件，改完不用重新导出</li>
+      <li>PDF 逐页渲染成图片铺开预览，不依赖浏览器自带 PDF 插件</li>
+      <li>修复 PDF 并发渲染偶发空白页（渲染器加锁 + 结果缓存）</li>
+      <li>进入文件夹、进入文档预览时隐藏底部导航</li>
+    </ul>
+  </div>
+
+  <div class="version-item">
+    <div class="version-item-head"><b>v2.2</b><span>文件夹交互细化</span></div>
+    <ul class="version-list">
+      <li>文档与试卷名字支持双击就地改名，回车保存、Esc 取消</li>
+      <li>删除入口统一放到「向左滑动」后的区域，行尾不再常驻图标</li>
+      <li>试卷行符号由删除改为箭头，与文档行一致</li>
+      <li>只有点箭头能进入内容，点行内其它位置不会误触</li>
+    </ul>
+  </div>
+
+  <div class="version-item">
+    <div class="version-item-head"><b>v2.1</b><span>默认文件夹与统计口径</span></div>
+    <ul class="version-list">
+      <li>新增「默认文件夹」，导出时没选文件夹的自动归到这里</li>
+      <li>文件夹可删除，删掉时里面的文档自动挪进默认文件夹，不会丢</li>
+      <li>删除操作统一走确认弹窗，避免误删</li>
+      <li>「文档」页统计改为「N 个文件夹 · M 份试卷」</li>
+    </ul>
+  </div>
+
+  <div class="version-item">
+    <div class="version-item-head"><b>v2.0</b><span>文档中心上线</span></div>
+    <ul class="version-list">
+      <li>新增 Folder / Document 模型，导出的卷子落库并归属文件夹</li>
+      <li>新增「文档」页：文件夹列表 + 文件夹详情，能看到导出的文档与全部错题卷</li>
+      <li>Word / PDF 两种格式都能导出到指定文件夹</li>
+      <li>静态资源加版本号，解决改了 CSS 浏览器还在用旧缓存的问题</li>
+    </ul>
+  </div>
+</div>
+
+<div class="version-block">
+  <div class="version-head">
+    <span class="version-tag">v1.x</span>
+    <div>
+      <h3 class="version-name">组卷与打印</h3>
+      <p class="version-note">从「一本错题本」升级成「能出卷子的工具」</p>
+    </div>
+  </div>
+
+  <div class="version-item">
+    <div class="version-item-head"><b>v1.5</b><span>选题组卷</span></div>
+    <ul class="version-list">
+      <li>错题打印页支持全选 / 按日期选 / 单题选，勾完直接生成试卷</li>
+      <li>打印预览可改卷名，按题型 / 知识点 / 加入顺序重排，支持由易到难</li>
+      <li>新增「题型排序」抽屉，带编号跳转与添加分组</li>
+      <li>分享到第三方（微信 / QQ + 联系人，演示级）与复制链接</li>
+    </ul>
+  </div>
+
+  <div class="version-item">
+    <div class="version-item-head"><b>v1.2</b><span>各科资料与加入错题</span></div>
+    <ul class="version-list">
+      <li>新增「各科资料」章节结构：科目 → 章 → 节 → 练习题</li>
+      <li>练习题可一键「加入错题」，导入后计入对应科目</li>
+      <li>首页的「已收录 N 道错题」只统计从资料练习加入的错题</li>
+    </ul>
+  </div>
+
+  <div class="version-item">
+    <div class="version-item-head"><b>v1.0</b><span>基础版</span></div>
+    <ul class="version-list">
+      <li>拍照 / 文字录入错题，填科目、难度、来源、错因、答案与解析</li>
+      <li>错题本按科目进、按日期分组，答案默认折叠</li>
+      <li>错题详情可标记「已懂」，首页显示错题数与已懂数</li>
+      <li>账号注册登录、个人资料页、管理员统计后台</li>
+    </ul>
+  </div>
+</div>
+
+<p class="small muted" style="text-align:center;margin:20px 0 0;">看到这里，说明你是真的在验收它。</p>
+{% endblock %}
+
+{% block tabbar %}{% endblock %}

@@ -1069,6 +1069,11 @@ def about(request):
     return render(request, "about.html", {"active_tab": "mine"})
 
 
+def changelog(request):
+    """版本迭代记录：大版本 / 小版本各改了什么。"""
+    return render(request, "changelog.html", {"active_tab": "mine"})
+
+
 # ---------------------------------------------------------------- 管理端
 @login_required
 @manager_required

@@ -1,28 +1,106 @@
 {% extends "base.html" %}
 {% block bodyclass %}no-tabbar{% endblock %}
-{% block title %}关于 · 错题整理{% endblock %}
+{% block title %}关于系统 · 错题整理{% endblock %}
 
 {% block header %}
 <header class="appbar">
   <a class="back" href="{% url 'notebook:mine' %}" aria-label="返回">
     <svg class="ico"><use href="#i-back"/></svg>
   </a>
-  <h2 class="appbar-title">关于</h2>
+  <h2 class="appbar-title">关于系统</h2>
   <span style="width:34px"></span>
 </header>
 {% endblock %}
 
 {% block content %}
-<div class="panel">
-  <h3 class="panel-title"><span class="dot-p"></span>关于这个工具</h3>
-  <p class="small" style="color:var(--ink-2);line-height:1.8;margin:0;">
-    错题整理与导出工具：拍照录入错题，按科目和日期归档，勾选几道题就能生成一份可打印、可导出的练习卷。
-    面向学生自用，不联网也能跑。
-  </p>
-  <p class="small muted" style="margin:12px 0 0;">版本 2.0 · Django 6 + SQLite + DRF</p>
-</div>
+<section class="about-hero">
+  <h3 class="about-title">错题整理与导出工具</h3>
+  <p class="about-sub">把散在卷子、作业本上的错题，收成一个能翻、能组卷、能打印、能导出的本子。</p>
+  <p class="about-ver">当前版本 2.4 · Django 6 + SQLite + DRF</p>
+</section>
 
-<div class="panel" id="contact">
+<section class="panel">
+  <h3 class="panel-title"><span class="dot-p"></span>这个系统是干什么的</h3>
+  <p class="about-p">
+    它解决的是「错题记了但翻不到、想复习又懒得抄」这件事。你在 App 里把错题拍照或拍照+文字录进来，
+    系统按科目、按日期归档；复习时可以按科目翻、按知识点筛，也可以勾选若干道题直接组成一份新的练习卷。
+  </p>
+  <p class="about-p">
+    组好的卷子能在 App 里预览、调整题目顺序、选 Word 或 PDF 格式，导出后会落进「文档」页的文件夹里，
+    随时回来查看、改名、下载、转发。整个系统是本地单机部署，数据存在本机 SQLite 里，不联网也能跑。
+  </p>
+  <p class="about-p">
+    它面向的是学生自己用：一个账号一份错题本，管理员账号额外能看到全站统计。
+  </p>
+</section>
+
+<section class="panel">
+  <h3 class="panel-title"><span class="dot-p"></span>系统有哪些功能</h3>
+
+  <div class="feature-group">
+    <h4 class="feature-title">① 错题录入</h4>
+    <ul class="feature-list">
+      <li>拍照 / 上传图片录入，也可以纯文字录入</li>
+      <li>录的时候选科目、难度、来源（哪张卷子）、错因</li>
+      <li>支持补填参考答案和解析，答案默认折叠，翻的时候不会先看到答案</li>
+      <li>「各科资料」里的练习题可一键「加入错题」，直接进对应科目</li>
+    </ul>
+  </div>
+
+  <div class="feature-group">
+    <h4 class="feature-title">② 错题本与检索</h4>
+    <ul class="feature-list">
+      <li>按科目进，科目内按日期分组，一天最多先摆 3 道，其余用「更多错题」展开</li>
+      <li>题目标题、题干、来源、错误次数都能看到；点进去是错题详情</li>
+      <li>可以标记「已懂」，首页会显示已收录多少道、已懂多少道</li>
+    </ul>
+  </div>
+
+  <div class="feature-group">
+    <h4 class="feature-title">③ 选题组卷与打印预览</h4>
+    <ul class="feature-list">
+      <li>错题打印页底部进「选题组卷」，可全选、按日期选、单题选</li>
+      <li>打印预览里可以改试卷名，按题型 / 知识点 / 加入顺序重排题目</li>
+      <li>「格式 · 下载」选 Word 或 PDF，并指定存到哪个文件夹</li>
+      <li>「分享到第三方」演示转发到微信 / QQ，「查看文档」直接跳到文档页</li>
+    </ul>
+  </div>
+
+  <div class="feature-group">
+    <h4 class="feature-title">④ 文档中心</h4>
+    <ul class="feature-list">
+      <li>导出的卷子按文件夹存放，没选文件夹的自动进「默认文件夹」</li>
+      <li>文件夹与文档、试卷都支持双击名字改名、向左滑动露出删除</li>
+      <li>只有点右侧箭头才进入内容，点其它地方不会误触</li>
+      <li>Word 能在 App 内直接看、直接改内容并保存；PDF 逐页渲染成图片铺开看</li>
+      <li>Word 有「编辑 / 下载 / 转发」，PDF 有「下载 / 转发」，点下载才会真正存文件</li>
+    </ul>
+  </div>
+
+  <div class="feature-group">
+    <h4 class="feature-title">⑤ 我的与管理端</h4>
+    <ul class="feature-list">
+      <li>「我的」看错题 / 试卷 / 已懂三个数字，进云空间、关于系统、联系客服、投诉与疑问</li>
+      <li>铅笔或「其他设置」进独立编辑页，改头像、性别、昵称、年级、学校</li>
+      <li>管理员账号多一个「管理后台」，能看到用户数、错题总数、各科分布</li>
+    </ul>
+  </div>
+</section>
+
+<section class="panel">
+  <h3 class="panel-title"><span class="dot-p"></span>怎么操作，功能在哪里</h3>
+  <ol class="step-list">
+    <li><b>录一道错题：</b>首页「录入错题」，或底部中间那个相机按钮 → 拍照或选图 → 填科目、难度、来源 → 保存。</li>
+    <li><b>翻错题：</b>底部「错题本」→ 选科目 → 按日期分组看，题目多了点「更多错题」展开 → 点某道进详情看解析。</li>
+    <li><b>组一份卷子：</b>科目页底部「选题组卷」→ 勾题 → 进入打印预览 → 改卷名、点「题型排序」调顺序。</li>
+    <li><b>导出卷子：</b>打印预览底部「格式 · 下载」→ 选 Word 或 PDF、选目标文件夹 → 确定下载 → 绿色提示条里点「查看文档」。</li>
+    <li><b>找导出的文件：</b>底部「文档」→ 点文件夹右侧箭头进入 → 点文档右侧箭头打开：Word 可直接编辑保存，PDF 逐页看。</li>
+    <li><b>整理文件：</b>在文档页或文件夹里，双击名字改名；行向左滑，右侧出现红色「删除」；文档表格里点「新建」按钮可建新文件夹。</li>
+    <li><b>改自己的资料：</b>底部「我的」→ 点铅笔图标或「其他设置」→ 在独立页面改头像、性别、昵称、年级、学校 → 保存。</li>
+  </ol>
+</section>
+
+<section class="panel" id="contact">
   <h3 class="panel-title"><span class="dot-p"></span>联系客服</h3>
   <div class="menu-card" style="margin:0;box-shadow:none;">
     <div class="menu-row" style="cursor:default;">
@@ -34,14 +112,20 @@
       <span class="tag">工作日 9:00–18:00</span>
     </div>
   </div>
-</div>
+</section>
 
-<div class="panel" id="feedback">
+<section class="panel" id="feedback">
   <h3 class="panel-title"><span class="dot-p"></span>投诉与疑问</h3>
-  <p class="small" style="color:var(--ink-2);line-height:1.8;margin:0 0 14px;">
+  <p class="about-p" style="margin-bottom:14px;">
     遇到图片传不上、导出乱码、试卷题目不对，把「时间 + 页面 + 你点了什么」写清楚发邮件，一般 1 个工作日内回复。
   </p>
   <a class="btn btn-ghost btn-block" href="mailto:support@mistake.local">写邮件反馈</a>
+</section>
+
+<div class="version-entry">
+  <p class="version-entry-title">想看看这个系统一路都改了什么？</p>
+  <p class="version-entry-note">大版本换了什么、小版本补了哪些细节，都记在迭代记录里，看不看都不影响使用。</p>
+  <a class="btn btn-ghost btn-block" href="{% url 'notebook:changelog' %}">查看完整版本迭代记录 ›</a>
 </div>
 
 <p class="small muted" style="text-align:center;margin:18px 0 0;">© 2026 错题整理与导出工具</p>

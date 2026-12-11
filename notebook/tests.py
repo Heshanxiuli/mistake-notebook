@@ -92,9 +92,39 @@ class AuthTests(BaseSetUp):
 class PageTests(BaseSetUp):
     def test_all_main_pages_ok(self):
         self.login()
-        for name in ["home", "notebook", "documents", "mine", "about", "mistake_create"]:
+        for name in ["home", "notebook", "documents", "mine", "about", "changelog", "mistake_create"]:
             with self.subTest(page=name):
                 self.assertEqual(self.client.get(reverse(f"notebook:{name}")).status_code, 200)
+
+    def test_mine_about_row_renamed(self):
+        """「我的」菜单里「关于」改名为「关于系统」。"""
+        self.login()
+        html = self.client.get(reverse("notebook:mine")).content.decode()
+        self.assertIn("关于系统", html)
+        self.assertIn(reverse("notebook:about"), html)
+
+    def test_about_page_intro_and_changelog_link(self):
+        """关于系统页讲清是什么/有哪些功能/怎么操作，文末链到版本迭代页。"""
+        self.login()
+        html = self.client.get(reverse("notebook:about")).content.decode()
+        for text in ["关于系统", "这个系统是干什么的", "系统有哪些功能", "怎么操作，功能在哪里"]:
+            with self.subTest(text=text):
+                self.assertIn(text, html)
+        self.assertIn(reverse("notebook:changelog"), html)
+        # 版本迭代入口在整页最后（文末），联系客服/投诉锚点仍在，供我的页复用
+        self.assertGreater(html.index("查看完整版本迭代记录"), html.index('id="feedback"'))
+        self.assertIn('id="contact"', html)
+
+    def test_changelog_page_has_major_and_minor_versions(self):
+        self.login()
+        resp = self.client.get(reverse("notebook:changelog"))
+        html = resp.content.decode()
+        self.assertEqual(resp.status_code, 200)
+        for text in ["版本迭代记录", "v2.0", "v1.0", "v2.4"]:
+            with self.subTest(text=text):
+                self.assertIn(text, html)
+        self.assertNotContains(resp, 'class="tabbar"')
+        self.assertIn(reverse("notebook:about"), html)
 
     def test_mine_has_no_inline_edit_entry(self):
         """「我的」页右上角不再有「编辑资料」，页内也不再就地展开表单。"""
