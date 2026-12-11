@@ -1698,3 +1698,8 @@ select.input {
   background-repeat: no-repeat;
   padding-right: 38px;
 }
+
+/* 反馈表单：未选择时灰字提示 + 输入框内提示字号略小 */
+select.input:invalid { color: #b6abc9; }
+.edit-card textarea.input::placeholder,
+.edit-card textarea.input::-webkit-input-placeholder { font-size: 11.5px; color: #b6abc9; }

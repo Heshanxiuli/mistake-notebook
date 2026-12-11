@@ -166,14 +166,17 @@ class PageTests(BaseSetUp):
         self.assertEqual(len(mail.outbox), 0)
 
     def test_feedback_main_issue_has_no_placeholder_option(self):
-        """「请选择一个主要问题」不再作为一个可选项；提示小字在标题下面。"""
+        """「主要问题」初次打开不预选任何真实选项，只提示点下拉三角；提示小字在标题下面。"""
         self.login()
         html = self.client.get(reverse("notebook:feedback")).content.decode()
         self.assertNotIn("请选择一个主要问题", html)
-        self.assertNotIn('value="" disabled selected hidden', html)
+        self.assertIn("点击右侧下拉三角选择", html)
+        self.assertIn('<option value="" disabled selected>点击右侧下拉三角选择</option>', html)
         for label in ["错题录入", "文档预览", "其他"]:
             with self.subTest(label=label):
                 self.assertIn(label, html)
+        # 「提交后送达技术」说明排在取消按钮之后
+        self.assertLess(html.index("取消</a>"), html.index("提交后会直接送达技术支持"))
         # 提示语排在标题之后、输入控件之前
         for title, hint in [
             ("主要问题", "先选一个最接近的"),

@@ -36,6 +36,7 @@
       <label for="{{ form.main_issue.id_for_label }}">主要问题</label>
       <p class="field-hint">先选一个最接近的，选「其他」就在下面写清楚</p>
       <select class="input" name="{{ form.main_issue.html_name }}" id="{{ form.main_issue.id_for_label }}" required>
+        <option value="" disabled selected>点击右侧下拉三角选择</option>
         {% for value, label in form.main_issue.field.choices %}
           <option value="{{ value }}">{{ label }}</option>
         {% endfor %}
@@ -81,8 +82,8 @@
   </div>
 
   <button class="btn btn-primary btn-block" type="submit">提交反馈</button>
-  <p class="field-hint" style="text-align:center;margin-top:10px;">提交后会直接送达技术支持</p>
   <a class="btn btn-ghost btn-block" style="margin-top:10px;" href="{% url 'notebook:mine' %}">取消</a>
+  <p class="field-hint" style="text-align:center;margin-top:10px;">提交后会直接送达技术支持</p>
 </form>
 {% endif %}
 {% endblock %}
