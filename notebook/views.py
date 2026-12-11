@@ -989,7 +989,7 @@ def document_delete(request, pk):
 # ---------------------------------------------------------------- 我的
 @login_required
 def mine(request):
-    """我的：头像 / 昵称、云空间、关于、联系客服、投诉与疑问、其他设置。"""
+    """我的：头像 / 昵称、云空间、关于系统、联系客服、投诉与疑问、其他设置。"""
     profile = get_profile(request.user)
     return render(
         request,

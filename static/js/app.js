@@ -580,3 +580,23 @@
       .then(function () { btn.disabled = false; });
   });
 })();
+/* ---------------------------------------------------------------- 编辑资料：选完头像立刻预览 */
+(function () {
+  var input = document.getElementById("avatar-input");
+  var box = document.getElementById("avatar-preview");
+  if (!input || !box) return;
+  input.addEventListener("change", function () {
+    var file = input.files && input.files[0];
+    if (!file) return;
+    var url = URL.createObjectURL(file);
+    var img = box.querySelector("img");
+    if (!img) {
+      box.textContent = "";
+      img = document.createElement("img");
+      box.appendChild(img);
+    }
+    img.onload = function () { URL.revokeObjectURL(url); };
+    img.src = url;
+    img.alt = "新头像预览";
+  });
+})();

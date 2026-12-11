@@ -20,7 +20,7 @@
     <div class="field">
       <label>头像</label>
       <div class="avatar-edit-row">
-        <span class="avatar avatar-sm">
+        <span class="avatar avatar-sm" id="avatar-preview">
           {% if profile.avatar %}
             <img src="{{ profile.avatar.url }}" alt="头像">
           {% else %}
@@ -28,7 +28,7 @@
           {% endif %}
         </span>
         <label class="avatar-pick">
-          <input type="file" name="{{ form.avatar.html_name }}" accept="image/*">
+          <input type="file" name="{{ form.avatar.html_name }}" accept="image/*" id="avatar-input">
           <span>选择新头像</span>
         </label>
       </div>
