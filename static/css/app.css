@@ -1393,7 +1393,8 @@ details.menu-card[open] > summary .go .ico { transform: rotate(180deg); }
 .doc-row:last-child { border-bottom: 0; }
 /* 文件夹内：每天最多直观摆 3 条，其余折进「更多记录」 */
 .doc-row.is-hidden-extra { display: none; }
-.date-group.is-expanded .doc-row.is-hidden-extra { display: flex; }
+/* 展开后必须还原成 block：doc-swipe 行靠绝对定位的删除层，变成 flex 会把内容压窄、露出删除条 */
+.date-group.is-expanded .doc-row.is-hidden-extra { display: block; }
 .folder-card .date-group { margin-top: 14px; }
 .folder-card .date-group:first-child { margin-top: 4px; }
 .folder-card .more-link { margin: 8px 0 4px; }

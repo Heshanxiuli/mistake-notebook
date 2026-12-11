@@ -1031,6 +1031,15 @@ class PrintPreviewTests(BaseSetUp):
         # 删除入口还在
         self.assertEqual(html.count('class="row-del"'), 8)
 
+    def test_expanded_folder_row_keeps_full_width_layout(self):
+        """展开后的行必须还是 block：变 flex 会把内容压窄、露出删除条。"""
+        from django.contrib.staticfiles import finders
+
+        css = open(finders.find("css/app.css"), encoding="utf-8").read()
+        self.assertIn(
+            ".date-group.is-expanded .doc-row.is-hidden-extra { display: block; }", css
+        )
+
     def _make_doc(self, fmt="word"):
         self.client.post(
             reverse("notebook:paper_download", args=[self.paper.pk]), {"format": fmt}
