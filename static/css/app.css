@@ -1723,9 +1723,9 @@ select.input:invalid { color: #b6abc9; }
   color: inherit;
 }
 .trace-badge {
-  flex: 0 0 auto; min-width: 38px; text-align: center;
-  padding: 4px 6px; border-radius: 8px; background: #fff;
-  font-size: 10.5px; font-weight: 700; color: var(--brand-700);
+  flex: 0 0 auto; min-width: 40px; text-align: center;
+  padding: 5px 6px; border-radius: 8px;
+  font-size: 10.5px; font-weight: 700;
 }
 .trace-main { flex: 1; min-width: 0; }
 .trace-title {

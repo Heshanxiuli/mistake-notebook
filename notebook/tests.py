@@ -684,6 +684,9 @@ class DocTracePageTests(BaseSetUp):
         # 按日期节点分组
         self.assertIn('class="date-group"', html)
         self.assertIn('class="date-head"', html)
+        # 图标沿用文档页的格式徽章（卷 / Word / PDF）
+        self.assertIn('class="doc-fmt paper trace-badge"', html)
+        self.assertIn('class="doc-fmt word trace-badge"', html)
 
         hit = self.client.get(reverse("notebook:doc_traces"), {"q": paper.title})
         self.assertIn(paper.title, hit.content.decode())

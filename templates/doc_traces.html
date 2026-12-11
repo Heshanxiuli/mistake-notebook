@@ -41,7 +41,7 @@
           {% else %}
             <div class="trace-card{% if forloop.counter > 3 %} is-hidden-extra{% endif %}">
           {% endif %}
-            <span class="trace-badge">卷</span>
+            <span class="doc-fmt paper trace-badge">卷</span>
             <div class="trace-main">
               <p class="trace-title">{{ row.title }}</p>
               <p class="trace-meta">
@@ -90,7 +90,7 @@
           {% else %}
             <div class="trace-card{% if forloop.counter > 3 %} is-hidden-extra{% endif %}">
           {% endif %}
-            <span class="trace-badge">{{ row.fmt|upper|default:"文件" }}</span>
+            <span class="doc-fmt {{ row.fmt }} trace-badge">{{ row.fmt|upper|default:"文件" }}</span>
             <div class="trace-main">
               <p class="trace-title">{{ row.title }}</p>
               <p class="trace-meta">
