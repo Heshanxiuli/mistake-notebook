@@ -72,6 +72,7 @@ urlpatterns = [
     path("mine/edit/", views.profile_edit, name="profile_edit"),
     path("about/", views.about, name="about"),
     path("about/changelog/", views.changelog, name="changelog"),
+    path("feedback/", views.feedback, name="feedback"),
     # 管理端
     path("manage/", views.manage_dashboard, name="manage"),
     path("manage/subjects/save/", views.manage_subject_save, name="manage_subject_save"),

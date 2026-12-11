@@ -9,6 +9,7 @@ import shutil
 import tempfile
 
 from django.contrib.auth.models import User
+from django.core import mail
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
 from django.urls import reverse
@@ -111,9 +112,12 @@ class PageTests(BaseSetUp):
             with self.subTest(text=text):
                 self.assertIn(text, html)
         self.assertIn(reverse("notebook:changelog"), html)
-        # 版本迭代入口在整页最后（文末），联系客服/投诉锚点仍在，供我的页复用
-        self.assertGreater(html.index("查看完整版本迭代记录"), html.index('id="feedback"'))
-        self.assertIn('id="contact"', html)
+        # 版本迭代入口在整页最后（文末）
+        self.assertGreater(html.index("查看完整版本迭代记录"), html.index('id="contact"'))
+        # 「投诉与疑问」已并入「联系客服」，不再单独成块
+        self.assertNotIn("投诉与疑问", html)
+        self.assertNotIn('id="feedback"', html)
+        self.assertIn("写邮件反馈", html)
 
     def test_changelog_page_has_major_and_minor_versions(self):
         self.login()
@@ -125,6 +129,47 @@ class PageTests(BaseSetUp):
                 self.assertIn(text, html)
         self.assertNotContains(resp, 'class="tabbar"')
         self.assertIn(reverse("notebook:about"), html)
+
+    def test_mine_feedback_row_goes_to_form(self):
+        """「投诉与疑问」改为「功能反馈」，点了进独立表单页。"""
+        self.login()
+        html = self.client.get(reverse("notebook:mine")).content.decode()
+        self.assertNotIn("投诉与疑问", html)
+        self.assertIn("功能反馈", html)
+        self.assertIn(reverse("notebook:feedback"), html)
+
+    def test_feedback_form_blocks_without_confirm(self):
+        self.login()
+        resp = self.client.post(
+            reverse("notebook:feedback"),
+            {"main_issue": "文档预览", "detail": "PDF 第二页空白"},
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertIn("请先勾选确认", resp.content.decode())
+        self.assertEqual(len(mail.outbox), 0)
+
+    @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+    def test_feedback_sends_mail_to_tech(self):
+        """填完表提交后，反馈发到技术邮箱 3539827264@qq.com。"""
+        self.login()
+        resp = self.client.post(
+            reverse("notebook:feedback"),
+            {
+                "main_issue": "组卷与导出",
+                "detail": "导出 PDF 之后第二页是空白",
+                "expectation": "希望能正常显示每一页",
+                "confirm": "on",
+            },
+            follow=True,
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertIn("反馈已提交", resp.content.decode())
+        self.assertEqual(len(mail.outbox), 1)
+        msg = mail.outbox[0]
+        self.assertIn("3539827264@qq.com", msg.to)
+        self.assertIn("组卷与导出", msg.subject)
+        self.assertIn("导出 PDF 之后第二页是空白", msg.body)
+        self.assertIn("希望能正常显示每一页", msg.body)
 
     def test_mine_has_no_inline_edit_entry(self):
         """「我的」页右上角不再有「编辑资料」，页内也不再就地展开表单。"""

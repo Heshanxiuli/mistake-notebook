@@ -138,3 +138,19 @@ REST_FRAMEWORK = {
 }
 
 MESSAGE_STORAGE = "django.contrib.messages.storage.session.SessionStorage"
+
+# 功能反馈：提交后发到技术邮箱
+FEEDBACK_EMAIL = os.environ.get("FEEDBACK_EMAIL", "3539827264@qq.com")
+EMAIL_HOST = os.environ.get("EMAIL_HOST", "smtp.qq.com")
+EMAIL_PORT = int(os.environ.get("EMAIL_PORT", "465"))
+EMAIL_USE_SSL = True
+EMAIL_USE_TLS = False
+EMAIL_HOST_USER = os.environ.get("EMAIL_HOST_USER", "3539827264@qq.com")
+# 在系统环境变量里配 QQ 邮箱的「授权码」，不配就只打印到控制台，避免提交直接报错
+EMAIL_HOST_PASSWORD = os.environ.get("EMAIL_HOST_PASSWORD", "")
+EMAIL_TIMEOUT = 15
+DEFAULT_FROM_EMAIL = EMAIL_HOST_USER
+if EMAIL_HOST_PASSWORD:
+    EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
+else:
+    EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"

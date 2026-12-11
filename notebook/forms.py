@@ -119,3 +119,58 @@ class ProfileForm(forms.ModelForm):
                 attrs={"class": "file-input", "accept": "image/*"}
             ),
         }
+
+
+class FeedbackForm(forms.Form):
+    """功能反馈：主要问题 / 详细描述 / 期望改进 / 相关截图 / 确认反馈。"""
+
+    ISSUE_CHOICES = [
+        ("", "请选择一个主要问题"),
+        ("错题录入", "错题录入：传图失败、保存报错、字段不对"),
+        ("错题本与检索", "错题本与检索：翻不到、分组或计数不对"),
+        ("组卷与导出", "组卷与导出：选题、排序、Word / PDF 格式错乱"),
+        ("文档预览", "文档预览：Word 打不开、PDF 空白页、下载异常"),
+        ("页面与样式", "页面与样式：排版错位、按钮点不动、手机端适配"),
+        ("账号与资料", "账号与资料：登录、注册、头像或资料保存"),
+        ("其他", "其他，下面详细说"),
+    ]
+
+    main_issue = forms.ChoiceField(
+        label="主要问题",
+        choices=ISSUE_CHOICES,
+        widget=forms.Select(attrs={"class": "input"}),
+    )
+    detail = forms.CharField(
+        label="详细描述",
+        max_length=1000,
+        widget=forms.Textarea(
+            attrs={
+                "class": "input textarea",
+                "rows": 5,
+                "placeholder": "什么时候、在哪个页面、点了什么、看到什么，越具体越好",
+            }
+        ),
+    )
+    expectation = forms.CharField(
+        label="期望改进",
+        max_length=500,
+        required=False,
+        widget=forms.Textarea(
+            attrs={
+                "class": "input textarea",
+                "rows": 3,
+                "placeholder": "选填：你希望它改成什么样",
+            }
+        ),
+    )
+    screenshot = forms.ImageField(
+        label="相关截图",
+        required=False,
+        widget=forms.ClearableFileInput(
+            attrs={"class": "file-input", "accept": "image/*"}
+        ),
+    )
+    confirm = forms.BooleanField(
+        label="确认反馈",
+        error_messages={"required": "请先勾选确认，反馈才能提交"},
+    )

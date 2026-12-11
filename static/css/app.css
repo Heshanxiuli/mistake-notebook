@@ -1656,3 +1656,45 @@ body.no-tabbar .doc-frame { height: calc(100vh - 150px); }
 .version-item-head span { font-size: 12px; color: var(--ink); font-weight: 700; }
 .version-list { margin: 0; padding-left: 18px; }
 .version-list li { font-size: 12px; line-height: 1.8; color: var(--ink-2, #4a4257); margin-bottom: 3px; }
+
+/* 功能反馈页 */
+.check-row {
+  display: flex; gap: 9px; align-items: flex-start;
+  font-size: 12.5px; color: var(--ink-2); line-height: 1.6; font-weight: 400;
+}
+.check-row input[type="checkbox"] {
+  width: 17px; height: 17px; margin-top: 2px; accent-color: var(--brand-600); flex: 0 0 auto;
+}
+.field-error { font-size: 11.5px; color: var(--warn); margin: 4px 0 0; }
+.form-error {
+  background: #fff2ee; border: 1px solid #ffd6c9; color: #c4471f;
+  border-radius: 14px; padding: 11px 13px; font-size: 12px; line-height: 1.7; margin-bottom: 12px;
+}
+.shot-preview { margin-top: 10px; }
+.shot-preview img {
+  width: 100%; max-height: 220px; object-fit: contain;
+  border-radius: 14px; border: 1px solid var(--line); background: var(--brand-50);
+}
+.sent-mark {
+  width: 54px; height: 54px; border-radius: 50%; margin: 0 auto 14px;
+  display: grid; place-items: center; background: var(--brand-100); color: var(--brand-700);
+}
+.sent-mark .ico { width: 26px; height: 26px; }
+
+/* 下拉框箭头垂直居中（原来固定 21px，长输入框里会偏下） */
+select.input {
+  padding-right: 38px;
+  background-position: calc(100% - 16px) center, calc(100% - 11px) center;
+}
+
+/* 表单里的下拉框：保留白色底也要有箭头（.edit-card .input 会把背景图盖掉） */
+.edit-card select.input,
+.edit-page select.input {
+  background-color: #fff;
+  background-image: linear-gradient(45deg, transparent 50%, var(--brand-600) 50%),
+    linear-gradient(135deg, var(--brand-600) 50%, transparent 50%);
+  background-position: calc(100% - 16px) center, calc(100% - 11px) center;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+  padding-right: 38px;
+}

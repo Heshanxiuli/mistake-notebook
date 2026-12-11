@@ -600,3 +600,27 @@
     img.alt = "新头像预览";
   });
 })();
+
+// 功能反馈：选完截图立刻在页面里预览
+(function () {
+  var input = document.getElementById("shot-input");
+  var box = document.getElementById("shot-preview");
+  var img = document.getElementById("shot-img");
+  var label = document.getElementById("shot-label");
+  if (!input || !box || !img) return;
+  input.addEventListener("change", function () {
+    var file = input.files && input.files[0];
+    if (!file) {
+      box.hidden = true;
+      img.removeAttribute("src");
+      if (label) label.textContent = "选择截图";
+      return;
+    }
+    if (label) label.textContent = "已选择：" + file.name;
+    var url = URL.createObjectURL(file);
+    img.onload = function () { URL.revokeObjectURL(url); };
+    img.src = url;
+    img.alt = "截图预览";
+    box.hidden = false;
+  });
+})();

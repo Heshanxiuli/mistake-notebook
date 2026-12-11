@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% block bodyclass %}no-tabbar{% endblock %}
+{% block title %}功能反馈 · 我的{% endblock %}
+
+{% block header %}
+<header class="appbar">
+  <a class="back" href="{% url 'notebook:mine' %}" aria-label="返回">
+    <svg class="ico"><use href="#i-back"/></svg>
+  </a>
+  <h2 class="appbar-title">功能反馈</h2>
+  <span style="width:34px"></span>
+</header>
+{% endblock %}
+
+{% block content %}
+{% if sent %}
+<div class="panel" style="text-align:center;padding:26px 18px;">
+  <div class="sent-mark">
+    <svg class="ico"><use href="#i-check"/></svg>
+  </div>
+  <h3 class="panel-title" style="justify-content:center;margin-bottom:8px;">反馈已提交</h3>
+  <p class="about-p" style="margin-bottom:6px;">已经发到技术邮箱 {{ feedback_email }}，技术会看邮件并按需修复相关功能。</p>
+  <p class="about-p" style="margin-bottom:18px;">如果有补充，随时可以再提一条。</p>
+  <a class="btn btn-ghost btn-block" href="{% url 'notebook:mine' %}">回到我的</a>
+</div>
+{% else %}
+<form method="post" enctype="multipart/form-data" class="edit-page">
+  {% csrf_token %}
+
+  {% if form.non_field_errors %}
+    <div class="form-error">{{ form.non_field_errors.0 }}</div>
+  {% endif %}
+
+  <div class="edit-card">
+    <div class="field">
+      <label for="{{ form.main_issue.id_for_label }}">主要问题</label>
+      {{ form.main_issue }}
+      <p class="field-hint">先选一个最接近的，选「其他」就在下面写清楚</p>
+      {% if form.main_issue.errors %}<p class="field-error">{{ form.main_issue.errors.0 }}</p>{% endif %}
+    </div>
+
+    <div class="field">
+      <label for="{{ form.detail.id_for_label }}">详细描述</label>
+      {{ form.detail }}
+      <p class="field-hint">时间 + 在哪个页面 + 点了什么 + 看到什么，写得越具体越好修</p>
+      {% if form.detail.errors %}<p class="field-error">{{ form.detail.errors.0 }}</p>{% endif %}
+    </div>
+
+    <div class="field">
+      <label for="{{ form.expectation.id_for_label }}">期望改进</label>
+      {{ form.expectation }}
+      {% if form.expectation.errors %}<p class="field-error">{{ form.expectation.errors.0 }}</p>{% endif %}
+    </div>
+
+    <div class="field">
+      <label>相关截图</label>
+      <label class="upload-box">
+        <input type="file" name="{{ form.screenshot.html_name }}" accept="image/*" id="shot-input">
+        <svg class="ico"><use href="#i-image"/></svg>
+        <span id="shot-label">选择截图</span>
+      </label>
+      <div class="shot-preview" id="shot-preview" hidden>
+        <img alt="截图预览" id="shot-img">
+      </div>
+      <p class="field-hint">选填，支持 jpg / png，只传一张</p>
+      {% if form.screenshot.errors %}<p class="field-error">{{ form.screenshot.errors.0 }}</p>{% endif %}
+    </div>
+
+    <div class="field">
+      <label class="check-row" for="{{ form.confirm.id_for_label }}">
+        <input type="checkbox" name="{{ form.confirm.html_name }}" id="{{ form.confirm.id_for_label }}" required>
+        <span>确认反馈：以上内容属实，同意发送给技术支持</span>
+      </label>
+      {% if form.confirm.errors %}<p class="field-error">{{ form.confirm.errors.0 }}</p>{% endif %}
+    </div>
+  </div>
+
+  <button class="btn btn-primary btn-block" type="submit">提交反馈</button>
+  <p class="field-hint" style="text-align:center;margin-top:10px;">提交后直接发到技术邮箱 {{ feedback_email }}</p>
+  <a class="btn btn-ghost btn-block" style="margin-top:10px;" href="{% url 'notebook:mine' %}">取消</a>
+</form>
+{% endif %}
+{% endblock %}
+
+{% block tabbar %}{% endblock %}

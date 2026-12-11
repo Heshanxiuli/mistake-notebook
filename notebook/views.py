@@ -16,12 +16,14 @@ from functools import lru_cache, wraps
 from io import BytesIO
 from urllib.parse import quote
 
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import login, logout
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import User
 from django.db.models import Count, ProtectedError
 from django.core.files.base import ContentFile
+from django.core.mail import EmailMessage
 from django.http import FileResponse, Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -38,7 +40,7 @@ from .export import (
     paper_to_text,
     paper_to_word_html,
 )
-from .forms import LoginForm, MistakeQuickForm, ProfileForm, RegisterForm
+from .forms import FeedbackForm, LoginForm, MistakeQuickForm, ProfileForm, RegisterForm
 from .models import (
     GRADE_CHOICES,
     VERSION_CHOICES,
@@ -1072,6 +1074,64 @@ def about(request):
 def changelog(request):
     """版本迭代记录：大版本 / 小版本各改了什么。"""
     return render(request, "changelog.html", {"active_tab": "mine"})
+
+
+@login_required
+def feedback(request):
+    """功能反馈：填表提交，直接发到技术邮箱。"""
+    sent = False
+    if request.method == "POST":
+        form = FeedbackForm(request.POST, request.FILES)
+        if form.is_valid():
+            data = form.cleaned_data
+            user = request.user
+            nickname = getattr(user.profile, "display_name", "") or user.username
+            lines = [
+                "错题整理与导出工具 · 功能反馈",
+                "",
+                f"提交人：{nickname}（账号 {user.username}）",
+                f"提交时间：{timezone.localtime():%Y-%m-%d %H:%M}",
+                f"主要问题：{data['main_issue']}",
+                "",
+                "【详细描述】",
+                data["detail"],
+                "",
+                "【期望改进】",
+                data.get("expectation") or "（未填写）",
+            ]
+            mail = EmailMessage(
+                subject=f"[功能反馈] {data['main_issue']} - {user.username}",
+                body="\n".join(lines),
+                from_email=settings.DEFAULT_FROM_EMAIL,
+                to=[settings.FEEDBACK_EMAIL],
+                reply_to=[user.email] if user.email else None,
+            )
+            shot = data.get("screenshot")
+            if shot:
+                mail.attach(shot.name, shot.read(), shot.content_type or "image/png")
+            try:
+                mail.send(fail_silently=False)
+            except Exception as exc:  # 邮件发不出去不能把用户填的内容吞掉
+                form.add_error(
+                    None,
+                    f"发送失败：{exc}。可先把上面内容存下来，直接发到 {settings.FEEDBACK_EMAIL}",
+                )
+            else:
+                messages.success(request, "反馈已提交，技术会看邮件并按需修复")
+                form = FeedbackForm()
+                sent = True
+    else:
+        form = FeedbackForm()
+    return render(
+        request,
+        "feedback.html",
+        {
+            "active_tab": "mine",
+            "form": form,
+            "sent": sent,
+            "feedback_email": settings.FEEDBACK_EMAIL,
+        },
+    )
 
 
 # ---------------------------------------------------------------- 管理端
