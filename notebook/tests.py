@@ -336,6 +336,64 @@ class GradeAndSubjectTests(BaseSetUp):
         self.user.profile.refresh_from_db()
         self.assertEqual(self.user.profile.grade, "五年级下学期")
 
+    def test_other_grade_has_no_data(self):
+        """错题只算当前年级：库里是六年级的，切到一年级就该全是 0，文档试卷也一样。"""
+        self.make_mistake()  # 默认六年级上学期
+        self.login()
+        self.client.get(reverse("notebook:documents"))
+        paper = Paper.objects.create(
+            owner=self.user, title="六年级期末卷", subject=self.subject, grade="六年级上学期"
+        )
+        paper.mistakes.set([Mistake.objects.first()])
+        self.client.post(
+            reverse("notebook:paper_download", args=[paper.pk]), {"format": "word"}
+        )
+        self.client.post(reverse("notebook:grade_save"), {"grade": "一年级上学期"})
+
+        home = self.client.get(reverse("notebook:home")).content.decode()
+        self.assertIn("已收录 0 道错题", home)
+        nb = self.client.get(reverse("notebook:notebook")).content.decode()
+        self.assertIn("共 0 道错题", nb)
+        docs = self.client.get(reverse("notebook:documents")).content.decode()
+        self.assertIn("当前显示 一年级上学期", docs)
+        self.assertIn("0 份试卷", docs)
+        self.assertIn("0 个文档", docs)
+
+        folder = Folder.objects.get(owner=self.user, is_default=True)
+        detail = self.client.get(
+            reverse("notebook:folder_detail", args=[folder.pk])
+        ).content.decode()
+        self.assertNotIn("六年级期末卷", detail)
+        paper_detail = self.client.get(
+            reverse(
+                "notebook:folder_detail",
+                args=[Folder.objects.get(owner=self.user, is_paper=True).pk],
+            )
+        ).content.decode()
+        self.assertNotIn("六年级期末卷", paper_detail)
+        traces = self.client.get(reverse("notebook:doc_traces")).content.decode()
+        self.assertNotIn("六年级期末卷", traces)
+        mine = self.client.get(reverse("notebook:mine")).content.decode()
+        self.assertIn('<div><b>0</b><span>错题</span></div>', mine)
+        self.assertIn('<div><b>0</b><span>试卷</span></div>', mine)
+
+        # 切回六年级，数据原样回来
+        self.client.post(reverse("notebook:grade_save"), {"grade": "六年级上学期"})
+        back = self.client.get(reverse("notebook:home")).content.decode()
+        self.assertIn("已收录 1 道错题", back)
+
+    def test_paper_records_grade_when_created(self):
+        """组卷生成的试卷记下当前年级，切年级后就查不到它。"""
+        mistake = self.make_mistake()
+        self.login()
+        self.client.post(
+            reverse("notebook:paper_create"), {"ids": [mistake.pk]}
+        )
+        paper = Paper.objects.latest("id")
+        self.assertEqual(paper.grade, "六年级上学期")
+        self.assertEqual(paper.traces.count(), 1)
+        self.assertEqual(paper.traces.first().grade, "六年级上学期")
+
 
 class UploadAndCrudTests(BaseSetUp):
     def test_create_page_has_no_preselected_subject(self):

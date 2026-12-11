@@ -294,6 +294,7 @@ class Paper(models.Model):
         related_name="papers",
     )
     title = models.CharField("试卷名称", max_length=60)
+    grade = models.CharField("年级", max_length=20, choices=GRADE_CHOICES, default="六年级上学期")
     subject = models.ForeignKey(
         Subject,
         verbose_name="科目",
@@ -386,6 +387,7 @@ class Document(models.Model):
         related_name="documents",
     )
     title = models.CharField("文件名", max_length=80)
+    grade = models.CharField("年级", max_length=20, choices=GRADE_CHOICES, default="六年级上学期")
     fmt = models.CharField("格式", max_length=8, choices=FORMAT_CHOICES, default="word")
     file = models.FileField("文件", upload_to="documents/%Y/%m/")
     size_bytes = models.PositiveIntegerField("文件大小", default=0)
@@ -425,6 +427,7 @@ class DocTrace(models.Model):
     )
     kind = models.CharField("类型", max_length=10, choices=KIND_CHOICES)
     title = models.CharField("名称", max_length=80)
+    grade = models.CharField("年级", max_length=20, choices=GRADE_CHOICES, default="六年级上学期")
     subject = models.CharField("科目", max_length=20, blank=True)
     fmt = models.CharField("格式", max_length=8, blank=True)
     size_bytes = models.PositiveIntegerField("文件大小", default=0)

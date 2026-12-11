@@ -80,16 +80,25 @@ def paper_folder(user):
     return folder
 
 
-def visible_subjects(user):
-    """按当前年级的学段决定显示哪些科目：小学只有语数英，初高中再加物化生政史地。"""
+def current_grade(user):
+    """当前年级：首页右上角切换的就是它，所有页面的数据都按它分成互不相干的一份。"""
+    return get_profile(user).grade
+
+
+def visible_subjects(user, grade=None):
+    """按当前年级的学段决定显示哪些科目：小学只有语数英，初高中再加物化生政史地。
+
+    科目下的错题只算当前年级的：一年级刚建号就该是 0 道，不该把六年级的搬过来。
+    """
     profile = get_profile(user)
+    grade = grade or profile.grade
     stage = grade_stage(profile.grade)
     qs = Subject.objects.all()
     if stage == "primary":
         qs = qs.filter(stage="common")
     out = []
     for subject in qs:
-        own = user.mistakes.filter(subject=subject)
+        own = user.mistakes.filter(subject=subject, grade=grade)
         subject.user_count = own.count()
         # 首页「各科资料」那一行只算从资料练习里点「加入错题」进来的
         subject.library_count = own.filter(from_library=True).count()
@@ -110,8 +119,9 @@ def group_by_date(mistakes):
     return groups
 
 
-def user_stats(user):
-    qs = user.mistakes.all()
+def user_stats(user, grade=None):
+    grade = grade or current_grade(user)
+    qs = user.mistakes.filter(grade=grade)
     week_ago = timezone.now() - timedelta(days=7)
     total = qs.count()
     known = qs.filter(status="known").count()
@@ -122,7 +132,7 @@ def user_stats(user):
         "error": qs.filter(status="error").count(),
         "known": known,
         "rate": round(known * 100 / total) if total else 0,
-        "papers": user.papers.count(),
+        "papers": user.papers.filter(grade=grade).count(),
     }
 
 
@@ -157,7 +167,7 @@ def home(request):
             "subjects": visible_subjects(request.user),
             "grade": profile.grade,
             "grades": GRADE_CHOICES,
-            "total": request.user.mistakes.count(),
+            "total": request.user.mistakes.filter(grade=profile.grade).count(),
         },
     )
 
@@ -180,15 +190,16 @@ def grade_save(request):
 @login_required
 def notebook(request):
     subjects = visible_subjects(request.user)
+    grade = current_grade(request.user)
     return render(
         request,
         "notebook.html",
         {
             "active_tab": "notebook",
             "subjects": subjects,
-            "grade": get_profile(request.user).grade,
+            "grade": grade,
             "grades": GRADE_CHOICES,
-            "total": request.user.mistakes.count(),
+            "total": request.user.mistakes.filter(grade=grade).count(),
         },
     )
 
@@ -197,8 +208,9 @@ def notebook(request):
 def subject_detail(request, subject_id):
     """错题打印：某科目错题按日期分组；?mode=select 进入选题组卷。"""
     subject = get_object_or_404(Subject, pk=subject_id)
+    grade = current_grade(request.user)
     qs = (
-        request.user.mistakes.filter(subject=subject)
+        request.user.mistakes.filter(subject=subject, grade=grade)
         .prefetch_related("tags")
         .order_by("-created_at")
     )
@@ -511,20 +523,24 @@ def section_detail(request, pk):
 # ---------------------------------------------------------------- 文档 / 试卷
 @login_required
 def documents(request):
+    grade = current_grade(request.user)
     papers = (
-        request.user.papers.select_related("subject")
+        request.user.papers.filter(grade=grade)
+        .select_related("subject")
         .annotate(item_count=Count("mistakes"))
         .order_by("-created_at")
     )
     default_folder(request.user)
     paper_folder(request.user)
     folders = list(
-        request.user.folders.annotate(doc_count=Count("documents")).order_by(
-            "-is_default", "-is_paper", "id"
-        )
+        request.user.folders.annotate(
+            doc_count=Count("documents", filter=Q(documents__grade=grade))
+        ).order_by("-is_default", "-is_paper", "id")
     )
     docs = list(
-        request.user.documents.select_related("folder", "paper").order_by("-created_at")
+        request.user.documents.filter(grade=grade)
+        .select_related("folder", "paper")
+        .order_by("-created_at")
     )
     docs_by_folder = {}
     for doc in docs:
@@ -550,7 +566,7 @@ def documents(request):
             "docs_by_folder": docs_by_folder,
             "doc_total": len(docs),
             "folder_total": len(folders),
-            "grade": get_profile(request.user).grade,
+            "grade": grade,
             "grades": GRADE_CHOICES,
             "paper_total": papers.count(),
         },
@@ -589,12 +605,18 @@ def folder_detail(request, pk):
     """文件夹详情：普通文件夹放导出的文档，「试题卷文件夹」放组卷生成的练习卷。"""
     folder = get_object_or_404(Folder, pk=pk, owner=request.user)
     q = request.GET.get("q", "").strip()
+    grade = current_grade(request.user)
 
-    documents = [] if folder.is_paper else list(folder.documents.order_by("-created_at"))
+    documents = (
+        []
+        if folder.is_paper
+        else list(folder.documents.filter(grade=grade).order_by("-created_at"))
+    )
     papers = []
     if folder.is_paper:
         papers = list(
-            request.user.papers.select_related("subject")
+            request.user.papers.filter(grade=grade)
+            .select_related("subject")
             .annotate(item_count=Count("mistakes"))
             .order_by("-created_at")
         )
@@ -620,7 +642,7 @@ def folder_detail(request, pk):
             "papers": papers,
             "paper_groups": group_rows_by_date(papers),
             "paper_total": total_papers,
-            "grade": get_profile(request.user).grade,
+            "grade": grade,
         },
     )
 
@@ -628,15 +650,16 @@ def folder_detail(request, pk):
 @login_required
 @require_POST
 def folder_clear(request, pk):
-    """文件夹页的垃圾桶入口：确认后清空这个文件夹（试题卷文件夹清空全部试卷）。"""
+    """文件夹页的垃圾桶入口：确认后清空这个文件夹（试题卷文件夹清空当前年级的试卷）。"""
     folder = get_object_or_404(Folder, pk=pk, owner=request.user)
+    grade = current_grade(request.user)
     if folder.is_paper:
-        count = request.user.papers.count()
-        request.user.papers.all().delete()
+        count = request.user.papers.filter(grade=grade).count()
+        request.user.papers.filter(grade=grade).delete()
         messages.success(request, f"已删除 {count} 份试卷")
     else:
         count = 0
-        for doc in folder.documents.all():
+        for doc in folder.documents.filter(grade=grade):
             if doc.file:
                 doc.file.delete(save=False)
             doc.delete()
@@ -693,7 +716,9 @@ def paper_create(request):
     paper_folder(request.user)
     ids = [int(i) for i in request.POST.getlist("ids") if i.isdigit()]
     mistakes = list(
-        Mistake.objects.filter(id__in=ids, owner=request.user).select_related("subject")
+        Mistake.objects.filter(
+            id__in=ids, owner=request.user, grade=current_grade(request.user)
+        ).select_related("subject")
     )
     if not mistakes:
         messages.warning(request, "还没选错题，先点题目左边的「+」")
@@ -703,6 +728,7 @@ def paper_create(request):
     paper = Paper.objects.create(
         owner=request.user,
         title=f"{today:%Y-%m-%d}_第一套",
+        grade=current_grade(request.user),
         subject=mistakes[0].subject,
         note=f"{len(mistakes)} 道错题",
     )
@@ -711,6 +737,7 @@ def paper_create(request):
         owner=request.user,
         kind="paper",
         title=paper.title,
+        grade=paper.grade,
         subject=paper.subject.name if paper.subject else "",
         detail=f"{len(mistakes)} 道错题",
         paper=paper,
@@ -859,6 +886,7 @@ def paper_download(request, pk):
         folder=folder,
         paper=paper,
         title=filename,
+        grade=paper.grade,
         fmt=fmt,
         size_bytes=len(data),
     )
@@ -871,6 +899,7 @@ def paper_download(request, pk):
         owner=request.user,
         kind="download",
         title=filename,
+        grade=paper.grade,
         subject=paper.subject.name if paper.subject else "",
         fmt=fmt,
         size_bytes=len(data),
@@ -891,6 +920,7 @@ def document_download(request, pk):
         owner=request.user,
         kind="download",
         title=doc.title,
+        grade=doc.grade,
         subject=doc.paper.subject.name if doc.paper and doc.paper.subject else "",
         fmt=doc.fmt,
         size_bytes=doc.size_bytes,
@@ -1146,7 +1176,7 @@ def mine(request):
             "active_tab": "mine",
             "profile": profile,
             "grades": GRADE_CHOICES,
-            "stats": user_stats(request.user),
+            "stats": user_stats(request.user, profile.grade),
         },
     )
 
@@ -1155,7 +1185,8 @@ def mine(request):
 def doc_traces(request):
     """文档轨迹：试卷生成 / 文件下载两类记录，按日期成组，右上角可搜索。"""
     q = request.GET.get("q", "").strip()
-    traces = DocTrace.objects.filter(owner=request.user).select_related(
+    grade = current_grade(request.user)
+    traces = DocTrace.objects.filter(owner=request.user, grade=grade).select_related(
         "paper", "document", "document__folder"
     )
     if q:
