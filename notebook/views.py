@@ -584,6 +584,25 @@ def folder_detail(request, pk):
 
 @login_required
 @require_POST
+def folder_rename(request, pk):
+    """双击文件夹名改名（前端 fetch 调用，回 JSON）。"""
+    folder = get_object_or_404(Folder, pk=pk, owner=request.user)
+    name = (request.POST.get("name") or "").strip()[:30]
+    if not name:
+        return JsonResponse({"ok": False, "error": "文件夹名字不能为空"}, status=400)
+    if (
+        Folder.objects.filter(owner=request.user, name=name)
+        .exclude(pk=folder.pk)
+        .exists()
+    ):
+        return JsonResponse({"ok": False, "error": f"已经有叫「{name}」的文件夹了"}, status=400)
+    folder.name = name
+    folder.save(update_fields=["name"])
+    return JsonResponse({"ok": True, "name": folder.name})
+
+
+@login_required
+@require_POST
 def folder_delete(request, pk):
     """删文件夹：里面的文档挪回默认文件夹，不跟着一起删。"""
     folder = get_object_or_404(Folder, pk=pk, owner=request.user)

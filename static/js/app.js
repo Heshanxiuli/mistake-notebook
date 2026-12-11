@@ -380,3 +380,150 @@
     if (e.target === dlg || e.target.closest("[data-close]")) close();
   });
 })();
+
+
+/* ---------------------------------------------------------------- 文档页：文件夹左滑删除 + 双击改名 */
+(function () {
+  var cards = document.querySelectorAll("[data-folder]");
+  if (!cards.length) return;
+
+  function csrfToken() {
+    var m = document.cookie.match(/(?:^|;\s*)csrftoken=([^;]+)/);
+    return m ? decodeURIComponent(m[1]) : "";
+  }
+
+  function closeAll(except) {
+    Array.prototype.forEach.call(cards, function (card) {
+      if (card !== except) card.classList.remove("is-swiped");
+    });
+  }
+
+  function bindName(span) {
+    span.addEventListener("dblclick", function (e) {
+      e.stopPropagation();
+      startEdit(span);
+    });
+  }
+
+  function makeNameSpan(url, text) {
+    var span = document.createElement("span");
+    span.className = "folder-name";
+    span.setAttribute("data-rename-url", url);
+    span.title = "双击改名";
+    span.textContent = text;
+    bindName(span);
+    return span;
+  }
+
+  function startEdit(span) {
+    var url = span.getAttribute("data-rename-url");
+    var old = span.textContent.trim();
+    var input = document.createElement("input");
+    input.className = "folder-rename-input";
+    input.value = old;
+    input.maxLength = 30;
+    span.replaceWith(input);
+    input.focus();
+    input.select();
+
+    var done = false;
+    function finish(name) {
+      input.replaceWith(makeNameSpan(url, name));
+    }
+    function commit() {
+      if (done) return;
+      done = true;
+      var value = input.value.trim();
+      if (!value || value === old) {
+        finish(old);
+        return;
+      }
+      fetch(url, {
+        method: "POST",
+        headers: {
+          "X-CSRFToken": csrfToken(),
+          "Content-Type": "application/x-www-form-urlencoded"
+        },
+        body: "name=" + encodeURIComponent(value)
+      })
+        .then(function (r) { return r.json(); })
+        .then(function (data) {
+          if (!data.ok) throw new Error(data.error || "改名失败");
+          finish(data.name);
+        })
+        .catch(function (err) {
+          finish(old);
+          window.alert(err.message);
+        });
+    }
+
+    input.addEventListener("keydown", function (ev) {
+      if (ev.key === "Enter") {
+        ev.preventDefault();
+        commit();
+      }
+      if (ev.key === "Escape") {
+        done = true;
+        finish(old);
+      }
+    });
+    input.addEventListener("blur", commit);
+  }
+
+  Array.prototype.forEach.call(cards, function (card) {
+    var inner = card.querySelector(".swipe-inner");
+    var nameEl = card.querySelector(".folder-name");
+    var locked = card.classList.contains("is-locked");
+    var startX = 0;
+    var startY = 0;
+    var dx = 0;
+    var dragging = false;
+
+    if (!locked && inner) {
+      inner.addEventListener("pointerdown", function (e) {
+        if (e.target.closest(".folder-go")) return;
+        if (e.target.closest(".folder-rename-input")) return;
+        dragging = true;
+        startX = e.clientX;
+        startY = e.clientY;
+        dx = 0;
+        inner.style.transition = "none";
+      });
+
+      inner.addEventListener("pointermove", function (e) {
+        if (!dragging) return;
+        dx = e.clientX - startX;
+        if (Math.abs(e.clientY - startY) > Math.abs(dx) + 6) {
+          dragging = false;
+          inner.style.transition = "";
+          inner.style.marginRight = "";
+          return;
+        }
+        if (dx > 0) dx = 0;
+        if (dx < -110) dx = -110;
+        inner.style.marginRight = (-dx) + "px";
+      });
+
+      var endSwipe = function () {
+        if (!dragging) return;
+        dragging = false;
+        inner.style.transition = "";
+        inner.style.marginRight = "";
+        if (dx < -36) {
+          closeAll(card);
+          card.classList.add("is-swiped");
+        } else {
+          card.classList.remove("is-swiped");
+        }
+      };
+      inner.addEventListener("pointerup", endSwipe);
+      inner.addEventListener("pointercancel", endSwipe);
+    }
+
+    document.addEventListener("pointerdown", function (e) {
+      if (!card.contains(e.target)) card.classList.remove("is-swiped");
+    });
+
+    if (nameEl) bindName(nameEl);
+  });
+})();

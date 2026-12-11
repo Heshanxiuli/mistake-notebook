@@ -597,9 +597,31 @@ class PrintPreviewTests(BaseSetUp):
         self.assertEqual(resp.status_code, 200)
         self.assertFalse(Paper.objects.filter(pk=pk).exists())
 
+    def test_folder_rename(self):
+        folder = Folder.objects.create(owner=self.user, name='期末复习')
+        resp = self.client.post(
+            reverse('notebook:folder_rename', args=[folder.pk]),
+            {'name': '寒假复习'},
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.json()['name'], '寒假复习')
+        folder.refresh_from_db()
+        self.assertEqual(folder.name, '寒假复习')
+
+    def test_folder_rename_rejects_duplicate(self):
+        Folder.objects.create(owner=self.user, name='数学')
+        folder = Folder.objects.create(owner=self.user, name='期末复习')
+        resp = self.client.post(
+            reverse('notebook:folder_rename', args=[folder.pk]),
+            {'name': '数学'},
+        )
+        self.assertEqual(resp.status_code, 400)
+        self.assertFalse(resp.json()['ok'])
+
     def test_folder_create(self):
         resp = self.client.post(
             reverse("notebook:folder_create"), {"name": "期末复习"}, follow=True
         )
         self.assertEqual(resp.status_code, 200)
         self.assertTrue(Folder.objects.filter(owner=self.user, name="期末复习").exists())
+
