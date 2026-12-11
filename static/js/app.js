@@ -382,10 +382,11 @@
 })();
 
 
-/* ---------------------------------------------------------------- 文档页：文件夹左滑删除 + 双击改名 */
+/* ---------------------------------------------------------------- 文档页/文件夹页：左滑删除 + 双击改名 */
 (function () {
-  var cards = document.querySelectorAll("[data-folder]");
-  if (!cards.length) return;
+  var cards = document.querySelectorAll("[data-swipe]");
+  var names = document.querySelectorAll("[data-rename-url]");
+  if (!cards.length && !names.length) return;
 
   function csrfToken() {
     var m = document.cookie.match(/(?:^|;\s*)csrftoken=([^;]+)/);
@@ -398,28 +399,26 @@
     });
   }
 
-  function bindName(span) {
+  function makeNameSpan(url, text, cls) {
+    var span = document.createElement("span");
+    span.className = cls || "folder-name";
+    span.setAttribute("data-rename-url", url);
+    span.title = "双击改名";
+    span.textContent = text;
     span.addEventListener("dblclick", function (e) {
       e.stopPropagation();
       startEdit(span);
     });
-  }
-
-  function makeNameSpan(url, text) {
-    var span = document.createElement("span");
-    span.className = "folder-name";
-    span.setAttribute("data-rename-url", url);
-    span.title = "双击改名";
-    span.textContent = text;
-    bindName(span);
     return span;
   }
 
   function startEdit(span) {
     var url = span.getAttribute("data-rename-url");
+    var cls = span.className;
     var old = span.textContent.trim();
     var input = document.createElement("input");
     input.className = "folder-rename-input";
+    if (cls.indexOf("row-name-edit") >= 0) input.classList.add("row-rename-input");
     input.value = old;
     input.maxLength = 30;
     span.replaceWith(input);
@@ -428,7 +427,7 @@
 
     var done = false;
     function finish(name) {
-      input.replaceWith(makeNameSpan(url, name));
+      input.replaceWith(makeNameSpan(url, name, cls));
     }
     function commit() {
       if (done) return;
@@ -470,9 +469,15 @@
     input.addEventListener("blur", commit);
   }
 
+  Array.prototype.forEach.call(names, function (span) {
+    span.addEventListener("dblclick", function (e) {
+      e.stopPropagation();
+      startEdit(span);
+    });
+  });
+
   Array.prototype.forEach.call(cards, function (card) {
     var inner = card.querySelector(".swipe-inner");
-    var nameEl = card.querySelector(".folder-name");
     var locked = card.classList.contains("is-locked");
     var startX = 0;
     var startY = 0;
@@ -481,7 +486,7 @@
 
     if (!locked && inner) {
       inner.addEventListener("pointerdown", function (e) {
-        if (e.target.closest(".folder-go")) return;
+        if (e.target.closest(".folder-go") || e.target.closest(".row-go")) return;
         if (e.target.closest(".folder-rename-input")) return;
         dragging = true;
         startX = e.clientX;
@@ -523,7 +528,5 @@
     document.addEventListener("pointerdown", function (e) {
       if (!card.contains(e.target)) card.classList.remove("is-swiped");
     });
-
-    if (nameEl) bindName(nameEl);
   });
 })();

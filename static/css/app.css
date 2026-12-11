@@ -1490,3 +1490,42 @@ details.menu-card[open] > summary .go .ico { transform: rotate(180deg); }
   border-color: var(--brand-500, #a78bfa);
   box-shadow: 0 0 0 3px rgba(167, 139, 250, .16);
 }
+
+/* 文件夹详情：文档/试卷行左滑删除 + 双击改名（只有箭头可进入） */
+.doc-row.doc-swipe {
+  position: relative; overflow: hidden; display: block;
+  gap: 0; padding: 0; border-radius: 14px;
+}
+.doc-row.doc-swipe .row-inner {
+  position: relative; z-index: 2;
+  display: flex; align-items: center; gap: 10px;
+  padding: 10px 2px; background: #fff; border-radius: 14px;
+  transition: margin-right .22s ease; touch-action: pan-y;
+}
+.doc-row.doc-swipe.is-swiped .row-inner { margin-right: 76px; }
+.doc-row.doc-swipe .row-del {
+  position: absolute; top: 0; right: 0; bottom: 0;
+  width: 76px; margin: 0; z-index: 1; display: flex;
+}
+.doc-row.doc-swipe .row-del button {
+  width: 100%; height: 100%; border: 0;
+  background: #ffe7e7; color: #d94545;
+  font-size: 12.5px; font-weight: 700; letter-spacing: .5px;
+  border-radius: 0 14px 14px 0; cursor: pointer;
+}
+.row-name-edit {
+  font-size: 13.5px; font-weight: 600; color: var(--ink);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  cursor: text;
+}
+.row-rename-input {
+  width: 100%; max-width: 100%; box-sizing: border-box; font-size: 13.5px; font-weight: 600; color: var(--ink);
+  border: 1px solid var(--brand-400, #b79cf7); border-radius: 8px;
+  padding: 2px 6px; background: #fff; font-family: inherit;
+}
+.row-rename-input:focus {
+  outline: none; border-color: var(--brand-500, #a78bfa);
+  box-shadow: 0 0 0 3px rgba(167, 139, 250, .16);
+}
+.doc-row.doc-swipe .row-text { flex: 1 1 auto; min-width: 0; }
+.doc-row.doc-swipe .row-text > * { max-width: 100%; }

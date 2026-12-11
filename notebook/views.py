@@ -802,7 +802,46 @@ def paper_delete(request, pk):
     paper = get_object_or_404(Paper, pk=pk, owner=request.user)
     paper.delete()
     messages.success(request, "试卷已删除")
-    return redirect("notebook:documents")
+    return redirect(request.POST.get("next") or "notebook:documents")
+
+
+@login_required
+@require_POST
+def paper_rename(request, pk):
+    """双击试卷名改名（前端 fetch 调用，回 JSON）。"""
+    paper = get_object_or_404(Paper, pk=pk, owner=request.user)
+    name = (request.POST.get("name") or "").strip()[:60]
+    if not name:
+        return JsonResponse({"ok": False, "error": "试卷名字不能为空"}, status=400)
+    paper.title = name
+    paper.save(update_fields=["title"])
+    return JsonResponse({"ok": True, "name": paper.title})
+
+
+@login_required
+@require_POST
+def document_rename(request, pk):
+    """双击文档名改名（前端 fetch 调用，回 JSON）。"""
+    doc = get_object_or_404(Document, pk=pk, owner=request.user)
+    name = (request.POST.get("name") or "").strip()[:60]
+    if not name:
+        return JsonResponse({"ok": False, "error": "文档名字不能为空"}, status=400)
+    doc.title = name
+    doc.save(update_fields=["title"])
+    return JsonResponse({"ok": True, "name": doc.title})
+
+
+@login_required
+@require_POST
+def document_delete(request, pk):
+    """删除导出的文档（连同磁盘上的文件一起删）。"""
+    doc = get_object_or_404(Document, pk=pk, owner=request.user)
+    folder = doc.folder
+    if doc.file:
+        doc.file.delete(save=False)
+    doc.delete()
+    messages.success(request, "文档已删除")
+    return redirect("notebook:folder_detail", pk=folder.pk)
 
 
 # ---------------------------------------------------------------- 我的

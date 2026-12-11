@@ -625,3 +625,63 @@ class PrintPreviewTests(BaseSetUp):
         self.assertEqual(resp.status_code, 200)
         self.assertTrue(Folder.objects.filter(owner=self.user, name="期末复习").exists())
 
+    def test_paper_rename(self):
+        resp = self.client.post(
+            reverse("notebook:paper_rename", args=[self.paper.pk]),
+            {"name": "期末冲刺卷"},
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.json()["name"], "期末冲刺卷")
+        self.paper.refresh_from_db()
+        self.assertEqual(self.paper.title, "期末冲刺卷")
+
+    def test_paper_rename_rejects_empty(self):
+        resp = self.client.post(
+            reverse("notebook:paper_rename", args=[self.paper.pk]), {"name": "  "}
+        )
+        self.assertEqual(resp.status_code, 400)
+        self.assertFalse(resp.json()["ok"])
+
+    def test_document_rename_and_delete(self):
+        self.client.post(
+            reverse("notebook:paper_download", args=[self.paper.pk]), {"format": "word"}
+        )
+        doc = Document.objects.get()
+        resp = self.client.post(
+            reverse("notebook:document_rename", args=[doc.pk]), {"name": "改过的文档"}
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.json()["name"], "改过的文档")
+        doc.refresh_from_db()
+        self.assertEqual(doc.title, "改过的文档")
+
+        folder_pk = doc.folder.pk
+        resp = self.client.post(
+            reverse("notebook:document_delete", args=[doc.pk]), follow=True
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertFalse(Document.objects.filter(pk=doc.pk).exists())
+        self.assertEqual(resp.redirect_chain[-1][0], reverse("notebook:folder_detail", args=[folder_pk]))
+
+    def test_paper_delete_returns_to_folder(self):
+        folder = Folder.objects.create(owner=self.user, name="默认文件夹", is_default=True)
+        resp = self.client.post(
+            reverse("notebook:paper_delete", args=[self.paper.pk]),
+            {"next": reverse("notebook:folder_detail", args=[folder.pk])},
+        )
+        self.assertEqual(resp.status_code, 302)
+        self.assertEqual(
+            resp["Location"], reverse("notebook:folder_detail", args=[folder.pk])
+        )
+
+    def test_folder_detail_rows_use_arrow_not_trash(self):
+        self.client.get(reverse("notebook:documents"))
+        default = Folder.objects.get(owner=self.user, is_default=True)
+        page = self.client.get(reverse("notebook:folder_detail", args=[default.pk]))
+        html = page.content.decode()
+        self.assertIn('data-rename-url="/papers/%d/rename/"' % self.paper.pk, html)
+        self.assertNotIn("icon-del", html)
+        self.assertIn("doc-swipe", html)
+        self.assertIn('class="row-go"', html)
+        self.assertIn('class="row-del"', html)
+

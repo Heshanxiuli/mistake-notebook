@@ -22,15 +22,22 @@
 <section class="folder-card">
   <div class="doc-rows">
     {% for doc in documents %}
-      <div class="doc-row">
-        <a class="doc-row-main" href="{% url 'notebook:document_download' doc.pk %}">
+      <div class="doc-row doc-swipe" data-swipe>
+        <div class="swipe-inner row-inner">
           <span class="doc-fmt {{ doc.fmt }}">{{ doc.get_fmt_display }}</span>
           <span class="row-text">
-            <span class="name">{{ doc.title }}</span>
+            <span class="row-name-edit" data-rename-url="{% url 'notebook:document_rename' doc.pk %}" title="双击改名">{{ doc.title }}</span>
             <span class="meta">{{ doc.size_text }} · {{ doc.created_at|date:"m-d H:i" }}</span>
           </span>
-        </a>
-        <span class="row-go"><svg class="ico"><use href="#i-next"/></svg></span>
+          <a class="row-go" href="{% url 'notebook:document_download' doc.pk %}" aria-label="下载文档">
+            <svg class="ico"><use href="#i-next"/></svg>
+          </a>
+        </div>
+        <form class="row-del" method="post" action="{% url 'notebook:document_delete' doc.pk %}"
+              data-confirm="删除文档「{{ doc.title }}」？文件会一起删掉。">
+          {% csrf_token %}
+          <button type="submit">删除</button>
+        </form>
       </div>
     {% empty %}
       <p class="small muted" style="padding:10px 4px;">这个文件夹还没有导出的文档</p>
@@ -44,23 +51,25 @@
     </div>
     <div class="doc-rows">
       {% for paper in papers %}
-        <div class="doc-row">
-          <a class="doc-row-main" href="{% url 'notebook:paper_print' paper.id %}">
+        <div class="doc-row doc-swipe" data-swipe>
+          <div class="swipe-inner row-inner">
             <span class="doc-fmt paper">卷</span>
             <span class="row-text">
-              <span class="name">{{ paper.title }}</span>
+              <span class="row-name-edit" data-rename-url="{% url 'notebook:paper_rename' paper.pk %}" title="双击改名">{{ paper.title }}</span>
               <span class="meta">
                 {{ paper.subject.name|default:"综合" }} · {{ paper.item_count }} 道题 ·
                 {{ paper.created_at|date:"m-d H:i" }}
               </span>
             </span>
-          </a>
-          <form method="post" action="{% url 'notebook:paper_delete' paper.id %}"
+            <a class="row-go" href="{% url 'notebook:paper_print' paper.id %}" aria-label="打开试卷">
+              <svg class="ico"><use href="#i-next"/></svg>
+            </a>
+          </div>
+          <form class="row-del" method="post" action="{% url 'notebook:paper_delete' paper.pk %}"
                 data-confirm="删除试卷「{{ paper.title }}」？删掉后不能恢复。">
             {% csrf_token %}
-            <button class="icon-del" type="submit" aria-label="删除试卷">
-              <svg class="ico"><use href="#i-trash"/></svg>
-            </button>
+            <input type="hidden" name="next" value="{% url 'notebook:folder_detail' folder.pk %}">
+            <button type="submit">删除</button>
           </form>
         </div>
       {% empty %}
@@ -69,4 +78,6 @@
     </div>
   {% endif %}
 </section>
+
+<p class="small muted" style="margin:14px 4px 0;">双击名字可以改名；向左滑动可以删除；点箭头进入。</p>
 {% endblock %}
