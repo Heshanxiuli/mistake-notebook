@@ -19,7 +19,7 @@
     <svg class="ico"><use href="#i-check"/></svg>
   </div>
   <h3 class="panel-title" style="justify-content:center;margin-bottom:8px;">反馈已提交</h3>
-  <p class="about-p" style="margin-bottom:6px;">已经发到技术邮箱 {{ feedback_email }}，技术会看邮件并按需修复相关功能。</p>
+  <p class="about-p" style="margin-bottom:6px;">反馈已经送达技术支持，会按需修复相关功能。</p>
   <p class="about-p" style="margin-bottom:18px;">如果有补充，随时可以再提一条。</p>
   <a class="btn btn-ghost btn-block" href="{% url 'notebook:mine' %}">回到我的</a>
 </div>
@@ -76,7 +76,7 @@
   </div>
 
   <button class="btn btn-primary btn-block" type="submit">提交反馈</button>
-  <p class="field-hint" style="text-align:center;margin-top:10px;">提交后直接发到技术邮箱 {{ feedback_email }}</p>
+  <p class="field-hint" style="text-align:center;margin-top:10px;">提交后会直接送达技术支持</p>
   <a class="btn btn-ghost btn-block" style="margin-top:10px;" href="{% url 'notebook:mine' %}">取消</a>
 </form>
 {% endif %}

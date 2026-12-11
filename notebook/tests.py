@@ -187,6 +187,17 @@ class PageTests(BaseSetUp):
         self.assertIn("组卷与导出", msg.subject)
         self.assertIn("导出 PDF 之后第二页是空白", msg.body)
         self.assertIn("希望能正常显示每一页", msg.body)
+        # 技术邮箱只留在服务端，不能出现在页面上
+        self.assertNotIn("3539827264", resp.content.decode())
+
+    def test_tech_email_never_shown_on_pages(self):
+        """技术邮箱不出现在任何用户可见页面。"""
+        self.login()
+        for name in ["feedback", "about", "contact", "changelog", "mine"]:
+            with self.subTest(page=name):
+                html = self.client.get(reverse(f"notebook:{name}")).content.decode()
+                self.assertNotIn("3539827264", html)
+                self.assertNotIn("feedback_email", html)
 
     def test_mine_has_no_inline_edit_entry(self):
         """「我的」页右上角不再有「编辑资料」，页内也不再就地展开表单。"""

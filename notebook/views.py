@@ -1116,10 +1116,10 @@ def feedback(request):
                 mail.attach(shot.name, shot.read(), shot.content_type or "image/png")
             try:
                 mail.send(fail_silently=False)
-            except Exception as exc:  # 邮件发不出去不能把用户填的内容吞掉
+            except Exception:  # 邮件发不出去不能把用户填的内容吞掉
                 form.add_error(
                     None,
-                    f"发送失败：{exc}。可先把上面内容存下来，直接发到 {settings.FEEDBACK_EMAIL}",
+                    "发送失败，请稍后再试；也可以先把上面内容和截图存下来，从「联系客服」发邮件反馈。",
                 )
             else:
                 messages.success(request, "反馈已提交，技术会看邮件并按需修复")
@@ -1134,7 +1134,6 @@ def feedback(request):
             "active_tab": "mine",
             "form": form,
             "sent": sent,
-            "feedback_email": settings.FEEDBACK_EMAIL,
         },
     )
 
