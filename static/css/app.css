@@ -1394,7 +1394,7 @@ details.menu-card[open] > summary .go .ico { transform: rotate(180deg); }
 .folder-card .date-group { margin-top: 14px; }
 .folder-card .date-group:first-child { margin-top: 4px; }
 .folder-card .more-link { margin: 8px 0 4px; }
-.folder-card .folder-split { margin-top: 16px; }
+.doc-fmt.paper { background: #f1ecff; color: var(--brand-700); }
 .doc-fmt {
   flex: 0 0 auto; font-size: 10.5px; font-weight: 700;
   padding: 5px 7px; border-radius: 7px;
@@ -1420,12 +1420,6 @@ details.menu-card[open] > summary .go .ico { transform: rotate(180deg); }
 }
 .doc-row .meta { font-size: 11px; color: #8b7aa8; }
 .folder-new { margin: 0 0 12px; }
-.folder-split {
-  display: flex; align-items: baseline; gap: 8px;
-  margin: 6px 2px 2px; padding-top: 10px; border-top: 1px dashed #efe7fb;
-}
-.folder-split-label { font-size: 12px; font-weight: 700; color: var(--brand-700); }
-.folder-split-note { font-size: 11px; color: #a08fb8; }
 .doc-fmt.paper { background: #f1ecff; color: var(--brand-700); }
 /* 文档页：文件夹可点、行内删除 */
 .folder-open {

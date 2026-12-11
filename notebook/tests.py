@@ -822,6 +822,56 @@ class PrintPreviewTests(BaseSetUp):
         self.assertContains(resp, 'data-jump="1"')
         self.assertContains(resp, 'data-jump="2"')
 
+    def test_folder_paper_link_carries_back_to_folder(self):
+        self.client.get(reverse("notebook:documents"))
+        folder = Folder.objects.get(owner=self.user, is_paper=True)
+        html = self.client.get(reverse("notebook:folder_detail", args=[folder.pk])).content.decode()
+        self.assertIn(
+            f'href="{reverse("notebook:paper_print", args=[self.paper.pk])}?from=folder&amp;back={folder.pk}"',
+            html,
+        )
+
+    def test_paper_back_button_returns_to_source_folder(self):
+        folder = Folder.objects.create(owner=self.user, name="默认文件夹", is_default=True)
+        html = self.client.get(
+            reverse("notebook:paper_print", args=[self.paper.pk]),
+            {"from": "folder", "back": folder.pk},
+        ).content.decode()
+        self.assertIn(
+            f'<a class="back" href="{reverse("notebook:folder_detail", args=[folder.pk])}" aria-label="返回">',
+            html,
+        )
+
+    def test_paper_back_ignores_foreign_folder(self):
+        other = User.objects.create_user(username="other", password="pass12345678")
+        foreign = Folder.objects.create(owner=other, name="别人的文件夹")
+        html = self.client.get(
+            reverse("notebook:paper_print", args=[self.paper.pk]),
+            {"from": "folder", "back": foreign.pk},
+        ).content.decode()
+        self.assertIn(
+            f'<a class="back" href="{reverse("notebook:documents")}" aria-label="返回">',
+            html,
+        )
+
+    def test_paper_source_survives_sort_rename_and_download(self):
+        folder = Folder.objects.create(owner=self.user, name="默认文件夹", is_default=True)
+        base = reverse("notebook:paper_print", args=[self.paper.pk])
+        back = f"from=folder&back={folder.pk}"
+        html = self.client.get(f"{base}?{back}").content.decode()
+        self.assertIn(f"?group=type&amp;sort=added&amp;{back.replace('&', '&amp;')}", html)
+
+        renamed = self.client.post(
+            base, {"title": "改名后的卷子", "from": "folder", "back": folder.pk}
+        )
+        self.assertEqual(renamed["Location"], f"{base}?{back}")
+
+        downloaded = self.client.post(
+            reverse("notebook:paper_download", args=[self.paper.pk]),
+            {"format": "word", "from": "folder", "back": folder.pk},
+        )
+        self.assertIn(f"&{back}", downloaded["Location"])
+
     def test_download_word_saves_into_default_folder(self):
         resp = self.client.post(
             reverse("notebook:paper_download", args=[self.paper.pk]),
@@ -998,8 +1048,8 @@ class PrintPreviewTests(BaseSetUp):
 
     def test_folder_detail_rows_use_arrow_not_trash(self):
         self.client.get(reverse("notebook:documents"))
-        default = Folder.objects.get(owner=self.user, is_default=True)
-        page = self.client.get(reverse("notebook:folder_detail", args=[default.pk]))
+        paper_folder = Folder.objects.get(owner=self.user, is_paper=True)
+        page = self.client.get(reverse("notebook:folder_detail", args=[paper_folder.pk]))
         html = page.content.decode()
         self.assertIn('data-rename-url="/papers/%d/rename/"' % self.paper.pk, html)
         self.assertNotIn("icon-del", html)
@@ -1017,19 +1067,53 @@ class PrintPreviewTests(BaseSetUp):
             )
         for i in range(3):
             Paper.objects.create(owner=self.user, title=f"加练第 {i + 1} 套", subject=self.subject)
+        self.client.get(reverse("notebook:documents"))
         default = Folder.objects.get(owner=self.user, is_default=True)
-        html = self.client.get(
+        paper_folder = Folder.objects.get(owner=self.user, is_paper=True)
+
+        docs_html = self.client.get(
             reverse("notebook:folder_detail", args=[default.pk])
         ).content.decode()
+        self.assertIn('class="date-group"', docs_html)
+        self.assertIn('class="date-head"', docs_html)
+        self.assertEqual(docs_html.count("is-hidden-extra"), 1)
+        self.assertIn("更多记录（1）", docs_html)
+        self.assertIn('data-more-label="更多记录"', docs_html)
+        self.assertEqual(docs_html.count('class="row-del"'), 4)
 
-        self.assertIn('class="date-group"', html)
-        self.assertIn('class="date-head"', html)
-        # 4 个文档 + 4 份试卷（setUp 里 1 份 + 新增 3 份），两块各折 1 条
-        self.assertEqual(html.count("is-hidden-extra"), 2)
-        self.assertIn("更多记录（1）", html)
-        self.assertIn('data-more-label="更多记录"', html)
-        # 删除入口还在
-        self.assertEqual(html.count('class="row-del"'), 8)
+        papers_html = self.client.get(
+            reverse("notebook:folder_detail", args=[paper_folder.pk])
+        ).content.decode()
+        self.assertEqual(papers_html.count("is-hidden-extra"), 1)
+        self.assertIn("更多记录（1）", papers_html)
+        self.assertEqual(papers_html.count('class="row-del"'), 4)
+
+    def test_paper_folder_holds_all_papers_and_cannot_be_deleted(self):
+        """组卷生成的试卷单独收在「试题卷文件夹」，默认文件夹只放文档。"""
+        self.client.get(reverse("notebook:documents"))
+        paper_folder = Folder.objects.get(owner=self.user, is_paper=True)
+        self.assertEqual(paper_folder.name, "试题卷文件夹")
+
+        listing = self.client.get(reverse("notebook:documents")).content.decode()
+        self.assertIn("试题卷文件夹", listing)
+
+        default = Folder.objects.get(owner=self.user, is_default=True)
+        default_html = self.client.get(
+            reverse("notebook:folder_detail", args=[default.pk])
+        ).content.decode()
+        self.assertNotIn(self.paper.title, default_html)
+
+        paper_html = self.client.get(
+            reverse("notebook:folder_detail", args=[paper_folder.pk])
+        ).content.decode()
+        self.assertIn(self.paper.title, paper_html)
+        self.assertIn("份试卷", paper_html)
+
+        resp = self.client.post(
+            reverse("notebook:folder_delete", args=[paper_folder.pk]), follow=True
+        )
+        self.assertTrue(Folder.objects.filter(pk=paper_folder.pk).exists())
+        self.assertContains(resp, "试题卷文件夹不能删除")
 
     def test_expanded_folder_row_keeps_full_width_layout(self):
         """展开后的行必须还是 block：变 flex 会把内容压窄、露出删除条。"""

@@ -14,58 +14,14 @@
 
 {% block content %}
 <div class="section-head" style="margin:2px 0 14px;">
-  <span class="label-pill">{{ doc_count }} 个文档{% if folder.is_default %} · {{ paper_total }} 份试卷{% endif %}</span>
+  <span class="label-pill">{% if folder.is_paper %}{{ paper_total }} 份试卷{% else %}{{ doc_count }} 个文档{% endif %}</span>
   <span class="section-more">
-    {% if folder.is_default %}导出没选文件夹的都会自动放这里{% else %}导出的文档都在这个文件夹{% endif %}
+    {% if folder.is_paper %}选题组卷生成的练习卷都收在这里{% elif folder.is_default %}导出没选文件夹的都会自动放这里{% else %}导出的文档都在这个文件夹{% endif %}
   </span>
 </div>
 
-<section class="folder-card">
-  {% for group in doc_groups %}
-    <section class="date-group" data-group="fd{{ forloop.counter }}">
-      <div class="date-head">
-        <span class="tri"></span>
-        {{ group.date }}
-        <span class="count">{{ group.items|length }} 个</span>
-      </div>
-      <div class="doc-rows">
-        {% for doc in group.items %}
-          <div class="doc-row doc-swipe{% if forloop.counter > 3 %} is-hidden-extra{% endif %}" data-swipe>
-            <div class="swipe-inner row-inner">
-              <span class="doc-fmt {{ doc.fmt }}">{{ doc.get_fmt_display }}</span>
-              <span class="row-text">
-                <span class="row-name-edit" data-rename-url="{% url 'notebook:document_rename' doc.pk %}" title="双击改名">{{ doc.title }}</span>
-                <span class="meta">{{ doc.size_text }} · {{ doc.created_at|date:"m-d H:i" }}</span>
-              </span>
-              <a class="row-go" href="{% url 'notebook:document_view' doc.pk %}" aria-label="打开文档">
-                <svg class="ico"><use href="#i-next"/></svg>
-              </a>
-            </div>
-            <form class="row-del" method="post" action="{% url 'notebook:document_delete' doc.pk %}"
-                  data-confirm="删除文档「{{ doc.title }}」？文件会一起删掉。">
-              {% csrf_token %}
-              <button type="submit">删除</button>
-            </form>
-          </div>
-        {% endfor %}
-      </div>
-      {% if group.items|length > 3 %}
-        <button type="button" class="more-link" data-more-day data-more-label="更多记录"
-                data-more-count="{{ group.items|length|add:'-3' }}">
-          <span class="more-ico"><svg class="ico"><use href="#i-down"/></svg></span>
-          更多记录（{{ group.items|length|add:"-3" }}）
-        </button>
-      {% endif %}
-    </section>
-  {% empty %}
-    <p class="small muted" style="padding:10px 4px;">这个文件夹还没有导出的文档</p>
-  {% endfor %}
-
-  {% if folder.is_default %}
-    <div class="folder-split">
-      <span class="folder-split-label">错题卷</span>
-      <span class="folder-split-note">选题组卷生成的练习卷都收在这里</span>
-    </div>
+{% if folder.is_paper %}
+  <section class="folder-card">
     {% for group in paper_groups %}
       <section class="date-group" data-group="fp{{ forloop.counter }}">
         <div class="date-head">
@@ -85,7 +41,7 @@
                     {{ paper.created_at|date:"m-d H:i" }}
                   </span>
                 </span>
-                <a class="row-go" href="{% url 'notebook:paper_print' paper.id %}" aria-label="打开试卷">
+                <a class="row-go" href="{% url 'notebook:paper_print' paper.id %}?from=folder&amp;back={{ folder.pk }}" aria-label="打开试卷">
                   <svg class="ico"><use href="#i-next"/></svg>
                 </a>
               </div>
@@ -109,8 +65,50 @@
     {% empty %}
       <p class="small muted" style="padding:10px 4px;">还没有试卷，去错题本里选几道题生成第一份练习卷</p>
     {% endfor %}
-  {% endif %}
-</section>
+  </section>
+{% else %}
+  <section class="folder-card">
+    {% for group in doc_groups %}
+      <section class="date-group" data-group="fd{{ forloop.counter }}">
+        <div class="date-head">
+          <span class="tri"></span>
+          {{ group.date }}
+          <span class="count">{{ group.items|length }} 个</span>
+        </div>
+        <div class="doc-rows">
+          {% for doc in group.items %}
+            <div class="doc-row doc-swipe{% if forloop.counter > 3 %} is-hidden-extra{% endif %}" data-swipe>
+              <div class="swipe-inner row-inner">
+                <span class="doc-fmt {{ doc.fmt }}">{{ doc.get_fmt_display }}</span>
+                <span class="row-text">
+                  <span class="row-name-edit" data-rename-url="{% url 'notebook:document_rename' doc.pk %}" title="双击改名">{{ doc.title }}</span>
+                  <span class="meta">{{ doc.size_text }} · {{ doc.created_at|date:"m-d H:i" }}</span>
+                </span>
+                <a class="row-go" href="{% url 'notebook:document_view' doc.pk %}" aria-label="打开文档">
+                  <svg class="ico"><use href="#i-next"/></svg>
+                </a>
+              </div>
+              <form class="row-del" method="post" action="{% url 'notebook:document_delete' doc.pk %}"
+                    data-confirm="删除文档「{{ doc.title }}」？文件会一起删掉。">
+                {% csrf_token %}
+                <button type="submit">删除</button>
+              </form>
+            </div>
+          {% endfor %}
+        </div>
+        {% if group.items|length > 3 %}
+          <button type="button" class="more-link" data-more-day data-more-label="更多记录"
+                  data-more-count="{{ group.items|length|add:'-3' }}">
+            <span class="more-ico"><svg class="ico"><use href="#i-down"/></svg></span>
+            更多记录（{{ group.items|length|add:"-3" }}）
+          </button>
+        {% endif %}
+      </section>
+    {% empty %}
+      <p class="small muted" style="padding:10px 4px;">这个文件夹还没有导出的文档</p>
+    {% endfor %}
+  </section>
+{% endif %}
 
 <p class="small muted" style="margin:14px 4px 0;">双击名字可以改名；向左滑动可以删除；点箭头进入。</p>
 {% endblock %}

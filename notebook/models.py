@@ -339,12 +339,13 @@ class Folder(models.Model):
     )
     name = models.CharField("文件夹名称", max_length=30)
     is_default = models.BooleanField("默认文件夹", default=False)
+    is_paper = models.BooleanField("试题卷文件夹", default=False)
     created_at = models.DateTimeField("创建时间", auto_now_add=True)
 
     class Meta:
         verbose_name = "文档文件夹"
         verbose_name_plural = "文档文件夹"
-        ordering = ["-is_default", "id"]
+        ordering = ["-is_default", "-is_paper", "id"]
         constraints = [
             models.UniqueConstraint(fields=["owner", "name"], name="uniq_folder_per_user")
         ]

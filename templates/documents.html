@@ -21,23 +21,27 @@
 
 <div class="doc-folders">
   {% for folder in folders %}
-    <section class="folder-card folder-swipe{% if folder.is_default %} is-locked{% endif %}" data-swipe>
+    <section class="folder-card folder-swipe{% if folder.is_default or folder.is_paper %} is-locked{% endif %}" data-swipe>
       <div class="swipe-inner">
         <span class="folder-icon"><svg class="ico"><use href="#i-doc"/></svg></span>
         <span class="row-text">
           <span class="folder-name-row">
             <span class="folder-name" data-rename-url="{% url 'notebook:folder_rename' folder.pk %}" title="双击改名">{{ folder.name }}</span>
-            {% if folder.is_default %}<span class="tag tag-warm">默认</span>{% endif %}
+            {% if folder.is_default %}<span class="tag tag-warm">默认</span>{% elif folder.is_paper %}<span class="tag">试题卷</span>{% endif %}
           </span>
           <span class="folder-meta">
-            {{ folder.doc_count }} 个文档{% if folder.is_default and paper_total %} · {{ paper_total }} 份试卷{% endif %}
+            {% if folder.is_paper %}
+              {{ paper_total }} 份试卷
+            {% else %}
+              {{ folder.doc_count }} 个文档
+            {% endif %}
           </span>
         </span>
         <a class="row-go folder-go" href="{% url 'notebook:folder_detail' folder.pk %}" aria-label="进入文件夹">
           <svg class="ico"><use href="#i-next"/></svg>
         </a>
       </div>
-      {% if not folder.is_default %}
+      {% if not folder.is_default and not folder.is_paper %}
         <form class="folder-del" method="post" action="{% url 'notebook:folder_delete' folder.pk %}"
               data-confirm="删除文件夹「{{ folder.name }}」？里面的文档会挪到默认文件夹，不会丢。">
           {% csrf_token %}

@@ -72,6 +72,14 @@ def default_folder(user):
     return folder
 
 
+def paper_folder(user):
+    """取用户的「试题卷文件夹」，没有就建一个：组卷生成的练习卷都归这里。"""
+    folder = Folder.objects.filter(owner=user, is_paper=True).first()
+    if not folder:
+        folder = Folder.objects.create(owner=user, name="试题卷文件夹", is_paper=True)
+    return folder
+
+
 def visible_subjects(user):
     """按当前年级的学段决定显示哪些科目：小学只有语数英，初高中再加物化生政史地。"""
     profile = get_profile(user)
@@ -509,9 +517,10 @@ def documents(request):
         .order_by("-created_at")
     )
     default_folder(request.user)
+    paper_folder(request.user)
     folders = list(
         request.user.folders.annotate(doc_count=Count("documents")).order_by(
-            "-is_default", "id"
+            "-is_default", "-is_paper", "id"
         )
     )
     docs = list(
@@ -577,11 +586,11 @@ def group_rows_by_date(rows):
 
 @login_required
 def folder_detail(request, pk):
-    """文件夹详情：导出的文档都在这里；默认文件夹还收着全部错题卷。"""
+    """文件夹详情：普通文件夹放导出的文档，「试题卷文件夹」放组卷生成的练习卷。"""
     folder = get_object_or_404(Folder, pk=pk, owner=request.user)
-    documents = list(folder.documents.order_by("-created_at"))
+    documents = [] if folder.is_paper else list(folder.documents.order_by("-created_at"))
     papers = []
-    if folder.is_default:
+    if folder.is_paper:
         papers = list(
             request.user.papers.select_related("subject")
             .annotate(item_count=Count("mistakes"))
@@ -631,6 +640,9 @@ def folder_delete(request, pk):
     if folder.is_default:
         messages.warning(request, "默认文件夹不能删除")
         return redirect("notebook:documents")
+    if folder.is_paper:
+        messages.warning(request, "试题卷文件夹不能删除，练习卷都收在这里")
+        return redirect("notebook:documents")
     target = default_folder(request.user)
     moved = folder.documents.update(folder=target)
     name = folder.name
@@ -646,6 +658,7 @@ def folder_delete(request, pk):
 @require_POST
 def paper_create(request):
     """选题组卷页点「生成错题练习」：把勾选的错题打成一卷，直接进打印预览。"""
+    paper_folder(request.user)
     ids = [int(i) for i in request.POST.getlist("ids") if i.isdigit()]
     mistakes = list(
         Mistake.objects.filter(id__in=ids, owner=request.user).select_related("subject")
@@ -681,6 +694,30 @@ def _rename_paper(paper, name):
     DocTrace.objects.filter(owner=paper.owner, paper=paper, kind="paper").update(title=name)
 
 
+def _back_source(user, params):
+    """解析打印预览 / 文档查看页的来源，文件夹 id 必须属于当前用户。"""
+    source = params.get("from", "")
+    if source == "traces":
+        return "traces", None
+    if source == "folder":
+        raw = params.get("back", "")
+        if str(raw).isdigit():
+            folder = Folder.objects.filter(pk=int(raw), owner=user).first()
+            if folder:
+                return "folder", folder
+    return "", None
+
+
+def _back_query(user, params):
+    """生成带来源参数的查询串（以 & 开头），拼回 URL 时原样使用。"""
+    source, folder = _back_source(user, params)
+    if source == "traces":
+        return "&from=traces"
+    if folder:
+        return f"&from=folder&back={folder.pk}"
+    return ""
+
+
 @login_required
 def paper_print(request, pk):
     """打印预览：套卷命名、题型排序、格式·下载、分享到第三方。"""
@@ -692,7 +729,9 @@ def paper_print(request, pk):
         if title:
             _rename_paper(paper, title)
             messages.success(request, "试卷名称已更新")
-        return redirect("notebook:paper_print", pk=paper.pk)
+        dest = reverse("notebook:paper_print", args=[paper.pk])
+        back_qs = _back_query(request.user, request.POST)
+        return redirect(f"{dest}{back_qs.replace('&', '?', 1) if back_qs else ''}")
 
     group = request.GET.get("group", "order")
     if group not in ("order", "type", "tag"):
@@ -713,6 +752,14 @@ def paper_print(request, pk):
     if doc_id and doc_id.isdigit():
         just_exported = Document.objects.filter(pk=int(doc_id), owner=request.user).first()
 
+    back_from, back_folder = _back_source(request.user, request.GET)
+    if back_from == "traces":
+        back_url = reverse("notebook:doc_traces")
+    elif back_folder:
+        back_url = reverse("notebook:folder_detail", args=[back_folder.pk])
+    else:
+        back_url = reverse("notebook:documents")
+
     return render(
         request,
         "paper_print.html",
@@ -727,6 +774,10 @@ def paper_print(request, pk):
             "fmt": request.GET.get("format", "word"),
             "folders": request.user.folders.order_by("-is_default", "id"),
             "just_exported": just_exported,
+            "back_from": back_from,
+            "back_folder": back_folder,
+            "back_url": back_url,
+            "extra_qs": _back_query(request.user, request.GET),
         },
     )
 
@@ -796,7 +847,7 @@ def paper_download(request, pk):
         document=doc,
     )
     messages.success(request, f"已导出到「{folder.name}」：{filename}")
-    back = "&from=traces" if request.POST.get("from") == "traces" else ""
+    back = _back_query(request.user, request.POST)
     return redirect(f"{reverse('notebook:paper_print', args=[paper.pk])}?doc={doc.pk}{back}")
 
 
