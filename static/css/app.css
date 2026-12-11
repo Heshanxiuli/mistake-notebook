@@ -1406,6 +1406,28 @@ details.menu-card[open] > summary .go .ico { transform: rotate(180deg); }
 .folder-new .input { flex: 1; min-width: 0; }
 .folder-new .btn { flex: 0 0 auto; }
 
+/* 文件夹详情：搜索框 + 批量删除入口 */
+.folder-tools { display: flex; align-items: center; gap: 12px; margin-top: 4px; }
+.folder-tools .trace-search { flex: 1; min-width: 0; margin: 0; }
+.folder-batch-btn {
+  flex: 0 0 auto; width: 40px; height: 40px; padding: 0;
+  display: grid; place-items: center;
+  border: 1px solid var(--line, #e6e2f0); border-radius: 12px;
+  background: #fff; color: #7a7391; cursor: pointer;
+}
+.folder-batch-btn .ico { width: 18px; height: 18px; }
+.folder-batch-btn.is-on { background: #ffeceb; border-color: #f5c2bf; color: #c0392b; }
+.folder-card .row-batch-del { display: none; flex: 0 0 auto; margin: 0 6px 0 0; }
+.folder-card.is-batch .row-batch-del { display: flex; }
+.row-batch-del button {
+  width: 26px; height: 26px; padding: 0;
+  display: grid; place-items: center;
+  border: 0; border-radius: 8px;
+  background: #ffeceb; color: #c0392b; cursor: pointer;
+}
+.row-batch-del button .ico { width: 14px; height: 14px; }
+.folder-card.is-batch .row-go { opacity: .35; }
+
 .toast-float {
   position: fixed; left: 50%; bottom: 90px; transform: translateX(-50%);
   background: rgba(35, 17, 60, .9); color: #fff;

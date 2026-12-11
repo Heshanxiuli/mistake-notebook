@@ -625,3 +625,15 @@
     box.hidden = false;
   });
 })();
+
+/* ---------------------------------------------------------------- 文件夹详情：批量删除态 */
+(function () {
+  var btn = document.getElementById("folder-batch-toggle");
+  var card = document.querySelector(".folder-card");
+  if (!btn || !card) return;
+  btn.addEventListener("click", function () {
+    var on = card.classList.toggle("is-batch");
+    btn.classList.toggle("is-on", on);
+    btn.setAttribute("aria-pressed", on ? "true" : "false");
+  });
+})();

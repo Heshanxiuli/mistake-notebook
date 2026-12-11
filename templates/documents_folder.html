@@ -20,6 +20,16 @@
   </span>
 </div>
 
+<div class="folder-tools">
+  <form class="trace-search" method="get">
+    <input class="input" type="search" name="q" value="{{ q }}" placeholder="搜这个文件夹里的名字、科目">
+    <button class="btn btn-primary" type="submit">搜索</button>
+  </form>
+  <button type="button" class="folder-batch-btn" id="folder-batch-toggle" aria-label="批量删除" title="批量删除">
+    <svg class="ico"><use href="#i-trash"/></svg>
+  </button>
+</div>
+
 {% if folder.is_paper %}
   <section class="folder-card">
     {% for group in paper_groups %}
@@ -33,6 +43,14 @@
           {% for paper in group.items %}
             <div class="doc-row doc-swipe{% if forloop.counter > 3 %} is-hidden-extra{% endif %}" data-swipe>
               <div class="swipe-inner row-inner">
+                <form class="row-batch-del" method="post" action="{% url 'notebook:paper_delete' paper.pk %}"
+                      data-confirm="删除试卷「{{ paper.title }}」？删掉后不能恢复。">
+                  {% csrf_token %}
+                  <input type="hidden" name="next" value="{% url 'notebook:folder_detail' folder.pk %}">
+                  <button type="submit" aria-label="删除这份试卷">
+                    <svg class="ico"><use href="#i-trash"/></svg>
+                  </button>
+                </form>
                 <span class="doc-fmt paper">卷</span>
                 <span class="row-text">
                   <span class="row-name-edit" data-rename-url="{% url 'notebook:paper_rename' paper.pk %}" title="双击改名">{{ paper.title }}</span>
@@ -63,7 +81,9 @@
         {% endif %}
       </section>
     {% empty %}
-      <p class="small muted" style="padding:10px 4px;">还没有试卷，去错题本里选几道题生成第一份练习卷</p>
+      <p class="small muted" style="padding:10px 4px;">
+        {% if q %}没搜到名字里带「{{ q }}」的试卷{% else %}还没有试卷，去错题本里选几道题生成第一份练习卷{% endif %}
+      </p>
     {% endfor %}
   </section>
 {% else %}
@@ -79,6 +99,13 @@
           {% for doc in group.items %}
             <div class="doc-row doc-swipe{% if forloop.counter > 3 %} is-hidden-extra{% endif %}" data-swipe>
               <div class="swipe-inner row-inner">
+                <form class="row-batch-del" method="post" action="{% url 'notebook:document_delete' doc.pk %}"
+                      data-confirm="删除文档「{{ doc.title }}」？文件会一起删掉。">
+                  {% csrf_token %}
+                  <button type="submit" aria-label="删除这个文件">
+                    <svg class="ico"><use href="#i-trash"/></svg>
+                  </button>
+                </form>
                 <span class="doc-fmt {{ doc.fmt }}">{{ doc.get_fmt_display }}</span>
                 <span class="row-text">
                   <span class="row-name-edit" data-rename-url="{% url 'notebook:document_rename' doc.pk %}" title="双击改名">{{ doc.title }}</span>
@@ -105,7 +132,9 @@
         {% endif %}
       </section>
     {% empty %}
-      <p class="small muted" style="padding:10px 4px;">这个文件夹还没有导出的文档</p>
+      <p class="small muted" style="padding:10px 4px;">
+        {% if q %}没搜到名字里带「{{ q }}」的文件{% else %}这个文件夹还没有导出的文档{% endif %}
+      </p>
     {% endfor %}
   </section>
 {% endif %}

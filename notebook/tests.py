@@ -1129,6 +1129,45 @@ class PrintPreviewTests(BaseSetUp):
             css.index(".doc-row.doc-swipe {"), css.index(".doc-row.doc-swipe.is-hidden-extra")
         )
 
+    def test_folder_tools_search_filters_rows(self):
+        """文件夹页顶部有搜索框：按名字过滤，其余文件不出现。"""
+        self._make_doc("word")
+        doc = Document.objects.latest("id")
+        doc.title = "力学错题整理"
+        doc.save(update_fields=["title"])
+        self._make_doc("pdf")
+        other = Document.objects.latest("id")
+        other.title = "电路错题整理"
+        other.save(update_fields=["title"])
+
+        folder = Folder.objects.get(pk=doc.folder_id)
+        page = self.client.get(
+            reverse("notebook:folder_detail", args=[folder.pk]), {"q": "力学"}
+        ).content.decode()
+        self.assertIn('name="q"', page)
+        self.assertIn("力学错题整理", page)
+        self.assertNotIn("电路错题整理", page)
+
+        # 搜不到时给一句提示
+        empty = self.client.get(
+            reverse("notebook:folder_detail", args=[folder.pk]), {"q": "物理"}
+        ).content.decode()
+        self.assertIn("没搜到名字里带「物理」的文件", empty)
+
+    def test_folder_tools_batch_trash_marks_each_row(self):
+        """垃圾桶入口：每行前面都有独立删除表单，并且要弹「取消/确定」确认。"""
+        self._make_doc("word")
+        doc = Document.objects.latest("id")
+        folder = Folder.objects.get(pk=doc.folder_id)
+        page = self.client.get(reverse("notebook:folder_detail", args=[folder.pk])).content.decode()
+        self.assertIn('id="folder-batch-toggle"', page)
+        self.assertIn("row-batch-del", page)
+        self.assertIn(reverse("notebook:document_delete", args=[doc.pk]), page)
+        self.assertIn("data-confirm=", page)
+        # 确认弹窗按钮文案是“确定”，不是“删除”
+        listing = self.client.get(reverse("notebook:documents")).content.decode()
+        self.assertIn('id="dlg-confirm-ok">确定<', listing)
+
     def _make_doc(self, fmt="word"):
         self.client.post(
             reverse("notebook:paper_download", args=[self.paper.pk]), {"format": fmt}

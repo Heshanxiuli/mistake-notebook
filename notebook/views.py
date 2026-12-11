@@ -588,6 +588,8 @@ def group_rows_by_date(rows):
 def folder_detail(request, pk):
     """文件夹详情：普通文件夹放导出的文档，「试题卷文件夹」放组卷生成的练习卷。"""
     folder = get_object_or_404(Folder, pk=pk, owner=request.user)
+    q = request.GET.get("q", "").strip()
+
     documents = [] if folder.is_paper else list(folder.documents.order_by("-created_at"))
     papers = []
     if folder.is_paper:
@@ -596,18 +598,28 @@ def folder_detail(request, pk):
             .annotate(item_count=Count("mistakes"))
             .order_by("-created_at")
         )
+    total_docs, total_papers = len(documents), len(papers)
+    if q:
+        documents = [d for d in documents if q.lower() in d.title.lower()]
+        papers = [
+            p
+            for p in papers
+            if q.lower() in p.title.lower()
+            or (p.subject and q.lower() in p.subject.name.lower())
+        ]
     return render(
         request,
         "documents_folder.html",
         {
             "active_tab": "documents",
             "folder": folder,
+            "q": q,
             "documents": documents,
-            "doc_count": len(documents),
+            "doc_count": total_docs,
             "doc_groups": group_rows_by_date(documents),
             "papers": papers,
             "paper_groups": group_rows_by_date(papers),
-            "paper_total": len(papers),
+            "paper_total": total_papers,
             "grade": get_profile(request.user).grade,
         },
     )
