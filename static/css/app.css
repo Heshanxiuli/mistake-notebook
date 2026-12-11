@@ -1468,10 +1468,11 @@ details.menu-card[open] > summary .go .ico { transform: rotate(180deg); }
 .folder-new .btn { flex: 0 0 auto; }
 
 /* 文件夹详情：搜索框 + 批量删除入口 */
-.folder-tools { display: flex; align-items: center; gap: 12px; margin-top: 4px; }
+.folder-tools { display: flex; align-items: center; gap: 9px; margin-top: 4px; }
 .folder-tools .trace-search { flex: 1; min-width: 0; margin: 0; }
+.folder-tools .trace-search .input { min-width: 0; }
 .folder-batch-btn {
-  flex: 0 0 auto; width: 40px; height: 40px; padding: 0;
+  flex: 0 0 auto; width: 44px; height: 44px; padding: 0;
   display: grid; place-items: center;
   border: 1px solid var(--line, #e6e2f0); border-radius: 12px;
   background: #fff; color: #7a7391; cursor: pointer;

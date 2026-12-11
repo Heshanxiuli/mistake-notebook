@@ -21,13 +21,13 @@
 </div>
 
 <div class="folder-tools">
+  <button type="button" class="folder-batch-btn" id="folder-batch-toggle" aria-label="批量删除" title="批量删除">
+    <svg class="ico"><use href="#i-trash"/></svg>
+  </button>
   <form class="trace-search" method="get">
     <input class="input" type="search" name="q" value="{{ q }}" placeholder="搜这个文件夹里的名字、科目">
     <button class="btn btn-primary" type="submit">搜索</button>
   </form>
-  <button type="button" class="folder-batch-btn" id="folder-batch-toggle" aria-label="批量删除" title="批量删除">
-    <svg class="ico"><use href="#i-trash"/></svg>
-  </button>
 </div>
 
 <form id="folder-clear-form" method="post" action="{% url 'notebook:folder_clear' folder.pk %}" hidden
