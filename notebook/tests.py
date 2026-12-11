@@ -4,6 +4,7 @@
 """
 
 import base64
+import json
 import re
 import shutil
 import tempfile
@@ -1058,6 +1059,83 @@ class PrintPreviewTests(BaseSetUp):
         self.assertContains(resp, "由易到难")
         self.assertContains(resp, 'data-jump="1"')
         self.assertContains(resp, 'data-jump="2"')
+
+    def test_layout_saves_group_names_and_order(self):
+        url = reverse("notebook:paper_layout", args=[self.paper.pk])
+        payload = {
+            "mode": "tag",
+            "groups": [
+                {"name": "老是错的", "ids": [self.hard.pk]},
+                {"name": "已经会了", "ids": [self.easy.pk]},
+            ],
+        }
+        resp = self.client.post(
+            url, json.dumps(payload), content_type="application/json"
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.json()["ok"], True)
+        self.paper.refresh_from_db()
+        self.assertEqual(self.paper.group_layout["mode"], "tag")
+
+        html = self.client.get(
+            reverse("notebook:paper_print", args=[self.paper.pk]),
+            {"group": "tag", "sort": "added"},
+        ).content.decode()
+        self.assertIn("老是错的", html)
+        self.assertIn("已经会了", html)
+        # 分组顺序反过来了：「老是错的」里那题（圆的直径）应该排前面
+        self.assertLess(html.index("老是错的"), html.index("已经会了"))
+        self.assertLess(html.index("圆的直径"), html.index("8/9"))
+
+    def test_layout_only_applies_to_its_own_mode(self):
+        self.client.post(
+            reverse("notebook:paper_layout", args=[self.paper.pk]),
+            json.dumps({"mode": "tag", "groups": [{"name": "换过的名", "ids": []}]}),
+            content_type="application/json",
+        )
+        by_type = self.client.get(
+            reverse("notebook:paper_print", args=[self.paper.pk]),
+            {"group": "type", "sort": "added"},
+        ).content.decode()
+        self.assertNotIn("换过的名", by_type)
+        self.assertIn("计算题", by_type)
+
+    def test_layout_drops_foreign_ids_and_keeps_leftovers(self):
+        other = self.make_mistake(stem="别人的题")
+        resp = self.client.post(
+            reverse("notebook:paper_layout", args=[self.paper.pk]),
+            json.dumps(
+                {
+                    "mode": "type",
+                    "groups": [{"name": "只有一道", "ids": [self.easy.pk, other.pk]}],
+                }
+            ),
+            content_type="application/json",
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.paper.refresh_from_db()
+        saved = self.paper.group_layout["groups"][0]["ids"]
+        self.assertEqual(saved, [self.easy.pk])
+        html = self.client.get(
+            reverse("notebook:paper_print", args=[self.paper.pk]),
+            {"group": "type", "sort": "added"},
+        ).content.decode()
+        self.assertIn("只有一道", html)
+        self.assertIn("未分组", html)
+
+    def test_layout_rejects_bad_mode_and_anonymous(self):
+        url = reverse("notebook:paper_layout", args=[self.paper.pk])
+        bad = self.client.post(
+            url, json.dumps({"mode": "随便", "groups": []}),
+            content_type="application/json",
+        )
+        self.assertEqual(bad.status_code, 400)
+        self.client.logout()
+        anon = self.client.post(
+            url, json.dumps({"mode": "tag", "groups": []}),
+            content_type="application/json",
+        )
+        self.assertIn(anon.status_code, (302, 403))
 
     def test_folder_paper_link_carries_back_to_folder(self):
         self.client.get(reverse("notebook:documents"))

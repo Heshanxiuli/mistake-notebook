@@ -9,6 +9,7 @@
     打印预览    套卷命名、题型排序、格式选择、导出到文档
 """
 
+import json
 import os
 import re
 import threading
@@ -37,6 +38,7 @@ from django.views.decorators.clickjacking import xframe_options_sameorigin
 from django.views.decorators.http import require_POST
 
 from .export import (
+    apply_layout,
     flatten_groups,
     group_items,
     ordered_mistakes,
@@ -898,6 +900,58 @@ def _back_query(user, params):
     return ""
 
 
+def _paper_layout(paper, mode):
+    """取这张卷子当前分组方式下手工拖过的版式，没有就返回空。"""
+    layout = paper.group_layout or {}
+    if isinstance(layout, dict) and layout.get("mode") == mode:
+        return layout
+    return {}
+
+
+def _paper_groups(paper, group, sort):
+    """按分组方式算好题目；手工排过版式就用版式，导出和预览共用一份。"""
+    items = list(ordered_mistakes(paper))
+    groups = group_items(items, group, sort)
+    groups = apply_layout(items, groups, _paper_layout(paper, group))
+    return groups
+
+
+@login_required
+@require_POST
+def paper_layout(request, pk):
+    """保存手工排的分组版式：分组顺序、分组名、组内题目顺序。"""
+    paper = get_object_or_404(Paper, pk=pk, owner=request.user)
+    try:
+        payload = json.loads(request.body.decode("utf-8") or "{}")
+    except (ValueError, UnicodeDecodeError):
+        return JsonResponse({"ok": False, "error": "数据格式不对"}, status=400)
+    mode = payload.get("mode")
+    if mode not in ("order", "type", "tag"):
+        return JsonResponse({"ok": False, "error": "分组方式不对"}, status=400)
+
+    valid = set(paper.mistakes.values_list("id", flat=True))
+    seen = set()
+    groups = []
+    for bucket in payload.get("groups") or []:
+        if not isinstance(bucket, dict):
+            continue
+        name = str(bucket.get("name") or "").strip()[:20] or "未命名分组"
+        ids = []
+        for raw in bucket.get("ids") or []:
+            try:
+                pk_id = int(raw)
+            except (TypeError, ValueError):
+                continue
+            if pk_id in valid and pk_id not in seen:
+                seen.add(pk_id)
+                ids.append(pk_id)
+        groups.append({"name": name, "ids": ids})
+
+    paper.group_layout = {"mode": mode, "groups": groups}
+    paper.save(update_fields=["group_layout"])
+    return JsonResponse({"ok": True, "groups": len(groups)})
+
+
 @login_required
 def paper_print(request, pk):
     """打印预览：套卷命名、题型排序、格式·下载、分享到第三方。"""
@@ -920,8 +974,7 @@ def paper_print(request, pk):
     if sort not in ("added", "easy"):
         sort = "added"
 
-    source_items = list(ordered_mistakes(paper))
-    groups = group_items(source_items, group, sort)
+    groups = _paper_groups(paper, group, sort)
     items = flatten_groups(groups)
     for index, item in enumerate(items, start=1):
         item.no = index
@@ -996,7 +1049,7 @@ def paper_download(request, pk):
 
     group = request.POST.get("group", "order")
     sort = request.POST.get("sort", "added")
-    items = flatten_groups(group_items(list(ordered_mistakes(paper)), group, sort))
+    items = flatten_groups(_paper_groups(paper, group, sort))
 
     content, ext, mime = _export_payload(paper, fmt, items)
     data = content if isinstance(content, bytes) else content.encode("utf-8")

@@ -312,6 +312,8 @@ class Paper(models.Model):
     )
     created_at = models.DateTimeField("创建时间", auto_now_add=True)
     export_count = models.PositiveIntegerField("导出次数", default=0)
+    # 手工排过的分组版式：{"mode": "tag", "groups": [{"name": "...", "ids": [1, 2]}]}
+    group_layout = models.JSONField("分组版式", default=dict, blank=True)
 
     class Meta:
         verbose_name = "错题卷"

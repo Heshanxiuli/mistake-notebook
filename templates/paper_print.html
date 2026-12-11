@@ -89,7 +89,9 @@
 </p>
 
 <!-- 题型排序：悬浮在左侧的分组与排序面板 -->
-<aside class="sort-drawer" id="sort-drawer" aria-hidden="true">
+<aside class="sort-drawer" id="sort-drawer" aria-hidden="true"
+       data-layout-url="{% url 'notebook:paper_layout' paper.pk %}"
+       data-mode="{{ group }}">
   <div class="drawer-head">
     <span>分组与排序</span>
     <button class="drawer-close" type="button" id="sort-close" aria-label="收起">
@@ -114,11 +116,12 @@
 
   <div class="drawer-list">
     {% for bucket in groups %}
-      <div class="sort-group">
-        <span class="group-name">{{ bucket.name }}</span>
+      <div class="sort-group" data-index="{{ forloop.counter0 }}">
+        <span class="group-name" title="双击改名，长按拖动">{{ bucket.name }}</span>
         <div class="num-chips">
           {% for item in bucket.items %}
-            <a class="num-chip" href="#q-{{ item.no }}" data-jump="{{ item.no }}">{{ item.no }}</a>
+            <a class="num-chip" href="#q-{{ item.no }}" data-jump="{{ item.no }}"
+               data-id="{{ item.pk }}" title="长按拖动换组">{{ item.no }}</a>
           {% endfor %}
         </div>
       </div>
@@ -126,6 +129,7 @@
       <p class="small muted">还没有题目</p>
     {% endfor %}
   </div>
+  <p class="drawer-hint small muted">双击分组名能改名；长按分组名或题号，可以拖着调顺序</p>
 
   <form class="drawer-add" method="post" action="{% url 'notebook:tag_add' %}">
     {% csrf_token %}

@@ -78,6 +78,35 @@ def flatten_groups(groups):
     return out
 
 
+def apply_layout(items, groups, layout):
+    """有手工拖过的版式就按它来：分组顺序、分组名、组内题目顺序。
+
+    layout 形如 {"mode": "tag", "groups": [{"name": "练习", "ids": [3, 1]}]}，
+    只认这张卷子里真实存在的题；版式之后又加进来的题放到「未分组」。
+    """
+    if not isinstance(layout, dict) or not layout.get("groups"):
+        return groups
+    by_id = {m.id: m for m in items}
+    used = set()
+    out = []
+    for bucket in layout["groups"]:
+        ids = []
+        for raw in bucket.get("ids") or []:
+            try:
+                pk = int(raw)
+            except (TypeError, ValueError):
+                continue
+            if pk in by_id and pk not in used:
+                used.add(pk)
+                ids.append(pk)
+        name = str(bucket.get("name") or "").strip()[:20] or "未命名分组"
+        out.append({"name": name, "items": [by_id[pk] for pk in ids]})
+    rest = [m for m in items if m.id not in used]
+    if rest:
+        out.append({"name": "未分组", "items": rest})
+    return out
+
+
 def paper_to_text(title, subject_name, items) -> str:
     items = list(items)
     lines = [

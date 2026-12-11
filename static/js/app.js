@@ -321,6 +321,11 @@
   document.addEventListener("click", function (e) {
     var chip = e.target.closest("[data-jump]");
     if (!chip) return;
+    // 刚拖完那一下不算点击，别又跳一次
+    if (Date.now() - lastDragEnd < 350) {
+      e.preventDefault();
+      return;
+    }
     e.preventDefault();
     var target = document.getElementById("q-" + chip.getAttribute("data-jump"));
     if (!target) return;
@@ -329,6 +334,197 @@
     target.classList.add("is-flash");
     setTimeout(function () { target.classList.remove("is-flash"); }, 1200);
   });
+
+  /* 分组名双击改名；分组 / 题号长按拖动排序 */
+  var layoutUrl = drawer ? drawer.getAttribute("data-layout-url") : "";
+  var layoutMode = drawer ? drawer.getAttribute("data-mode") : "order";
+  var longPressMs = 320;
+  var lastDragEnd = 0;
+  var dragState = null;
+
+  function csrfCookie() {
+    var m = document.cookie.match(/(?:^|;\s*)csrftoken=([^;]+)/);
+    return m ? decodeURIComponent(m[1]) : "";
+  }
+
+  function readGroups() {
+    var out = [];
+    var root = drawer ? drawer.querySelector(".drawer-list") : null;
+    if (!root) return out;
+    Array.prototype.forEach.call(root.querySelectorAll(".sort-group"), function (g) {
+      var nameEl = g.querySelector(".group-name");
+      var ids = [];
+      Array.prototype.forEach.call(g.querySelectorAll(".num-chip"), function (c) {
+        var id = parseInt(c.getAttribute("data-id"), 10);
+        if (id) ids.push(id);
+      });
+      out.push({ name: nameEl ? nameEl.textContent.trim() : "", ids: ids });
+    });
+    return out;
+  }
+
+  function layoutSignature(groups) {
+    return groups.map(function (g) { return g.name + ":" + g.ids.join(","); }).join("|");
+  }
+
+  function saveLayout() {
+    if (!layoutUrl) return;
+    var groups = readGroups();
+    fetch(layoutUrl, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-CSRFToken": csrfCookie(),
+        "X-Requested-With": "fetch"
+      },
+      body: JSON.stringify({ mode: layoutMode, groups: groups })
+    })
+      .then(function (r) { return r.json(); })
+      .then(function (data) {
+        if (!data.ok) throw new Error("保存失败");
+        // 让服务端重新编号：面板题号、右侧题目顺序、分组标签一起刷新
+        syncSort(location.pathname + location.search);
+      })
+      .catch(function () { window.alert("新的排序没保存上，稍后再试一次"); });
+  }
+
+  function startGroupRename(span) {
+    var old = span.textContent.trim();
+    var input = document.createElement("input");
+    input.className = "group-rename-input";
+    input.value = old;
+    input.maxLength = 20;
+    span.replaceWith(input);
+    input.focus();
+    input.select();
+
+    var done = false;
+    function finish(value, save) {
+      if (done) return;
+      done = true;
+      var back = document.createElement("span");
+      back.className = "group-name";
+      back.title = "双击改名，长按拖动";
+      back.textContent = value;
+      if (input.parentNode) input.replaceWith(back);
+      if (save && value !== old) saveLayout();
+    }
+
+    input.addEventListener("keydown", function (ev) {
+      if (ev.key === "Enter") {
+        ev.preventDefault();
+        finish(input.value.trim() || old, true);
+      }
+      if (ev.key === "Escape") finish(old, false);
+    });
+    input.addEventListener("blur", function () {
+      finish(input.value.trim() || old, true);
+    });
+  }
+
+  function beginDrag(el, kind, ev) {
+    dragState = { el: el, kind: kind, start: layoutSignature(readGroups()) };
+    el.classList.add("is-dragging");
+    document.body.classList.add("is-sorting");
+    document.addEventListener("pointermove", onDragMove, true);
+    document.addEventListener("pointerup", onDragEnd, true);
+    document.addEventListener("pointercancel", onDragEnd, true);
+    onDragMove(ev);
+  }
+
+  function moveGroup(el, y) {
+    var root = el.parentNode;
+    var others = Array.prototype.slice
+      .call(root.querySelectorAll(".sort-group"))
+      .filter(function (g) { return g !== el; });
+    var before = null;
+    for (var i = 0; i < others.length; i++) {
+      var r = others[i].getBoundingClientRect();
+      if (y < r.top + r.height / 2) { before = others[i]; break; }
+    }
+    if (before) root.insertBefore(el, before);
+    else root.appendChild(el);
+  }
+
+  function moveChip(chip, x, y) {
+    var hit = document.elementFromPoint(x, y);
+    var group = hit ? hit.closest(".sort-group") : null;
+    if (!group) return;
+    var box = group.querySelector(".num-chips");
+    if (!box) return;
+    var siblings = Array.prototype.slice
+      .call(box.querySelectorAll(".num-chip"))
+      .filter(function (c) { return c !== chip; });
+    var before = null;
+    for (var i = 0; i < siblings.length; i++) {
+      var r = siblings[i].getBoundingClientRect();
+      var sameRow = y >= r.top && y <= r.bottom;
+      if (y < r.top) { before = siblings[i]; break; }
+      if (sameRow && x < r.left + r.width / 2) { before = siblings[i]; break; }
+    }
+    if (before) box.insertBefore(chip, before);
+    else box.appendChild(chip);
+  }
+
+  function onDragMove(ev) {
+    if (!dragState) return;
+    if (ev.cancelable) ev.preventDefault();
+    if (dragState.kind === "group") moveGroup(dragState.el, ev.clientY);
+    else moveChip(dragState.el, ev.clientX, ev.clientY);
+  }
+
+  function onDragEnd() {
+    if (!dragState) return;
+    var el = dragState.el;
+    var before = dragState.start;
+    el.classList.remove("is-dragging");
+    document.body.classList.remove("is-sorting");
+    document.removeEventListener("pointermove", onDragMove, true);
+    document.removeEventListener("pointerup", onDragEnd, true);
+    document.removeEventListener("pointercancel", onDragEnd, true);
+    dragState = null;
+    lastDragEnd = Date.now();
+    if (layoutSignature(readGroups()) !== before) saveLayout();
+  }
+
+  function watchLongPress(ev) {
+    if (ev.button !== undefined && ev.button !== 0) return;
+    var chip = ev.target.closest(".num-chip");
+    var name = ev.target.closest(".group-name");
+    // 拖分组名时搬的是整个分组（连名字带下面那排题号），不是那个 span 本身
+    var el = chip || (name ? name.closest(".sort-group") : null);
+    if (!el || el.closest(".group-rename-input")) return;
+
+    var sx = ev.clientX;
+    var sy = ev.clientY;
+    var timer = setTimeout(function () {
+      stopWatch();
+      beginDrag(el, chip ? "chip" : "group", ev);
+    }, longPressMs);
+
+    function stopWatch() {
+      clearTimeout(timer);
+      document.removeEventListener("pointermove", preMove, true);
+      document.removeEventListener("pointerup", stopWatch, true);
+      document.removeEventListener("pointercancel", stopWatch, true);
+    }
+    function preMove(e2) {
+      if (Math.abs(e2.clientX - sx) + Math.abs(e2.clientY - sy) > 8) stopWatch();
+    }
+    document.addEventListener("pointermove", preMove, true);
+    document.addEventListener("pointerup", stopWatch, true);
+    document.addEventListener("pointercancel", stopWatch, true);
+  }
+
+  if (drawer) {
+    drawer.addEventListener("pointerdown", watchLongPress);
+    drawer.addEventListener("dblclick", function (e) {
+      var name = e.target.closest(".group-name");
+      if (!name) return;
+      e.preventDefault();
+      startGroupRename(name);
+    });
+  }
 
   var bindDialog = function (btnId, dlgId) {
     var btn = document.getElementById(btnId);

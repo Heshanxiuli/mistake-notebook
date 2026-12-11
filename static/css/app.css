@@ -1397,15 +1397,40 @@ details.menu-card[open] > summary .go .ico { transform: rotate(180deg); }
 
 .drawer-list { margin-top: 10px; padding-top: 12px; border-top: 1px dashed #efe7fb; }
 .sort-group { margin-bottom: 14px; }
-.group-name { display: block; font-size: 12px; color: #8b7aa8; margin-bottom: 7px; }
-.num-chips { display: flex; flex-wrap: wrap; gap: 7px; }
+.group-name {
+  display: block; font-size: 12px; color: #8b7aa8; margin-bottom: 7px;
+  cursor: grab; touch-action: none;
+}
+.num-chips { display: flex; flex-wrap: wrap; gap: 7px; min-height: 30px; }
 .num-chip {
   width: 30px; height: 30px; border-radius: 9px;
   display: grid; place-items: center;
   font-size: 12px; font-weight: 700;
   color: var(--brand-700); background: #f6f1ff;
   border: 1px solid #e7dbfb;
+  cursor: grab; touch-action: none;
 }
+/* 长按拖动：拖动中的元素淡出 */
+.sort-group.is-dragging,
+.num-chip.is-dragging { opacity: .3; }
+body.is-sorting { user-select: none; -webkit-user-select: none; }
+body.is-sorting .group-name,
+body.is-sorting .num-chip { cursor: grabbing; }
+.sort-drag-ghost {
+  position: fixed; z-index: 90; pointer-events: none;
+  padding: 6px 10px; border-radius: 10px;
+  background: #fff; color: var(--brand-700);
+  font-size: 12px; font-weight: 700;
+  box-shadow: 0 12px 28px rgba(96, 60, 170, .28);
+  transform: translate(-50%, -50%) scale(1.05);
+}
+.group-rename-input {
+  width: 100%; box-sizing: border-box;
+  border: 1px solid var(--brand-500); border-radius: 8px;
+  padding: 3px 8px; font: inherit; font-size: 12px;
+  color: var(--ink-1); background: #fff; outline: none;
+}
+.drawer-hint { margin: 10px 0 0; line-height: 1.6; }
 .drawer-add { display: flex; gap: 8px; margin-top: 12px; }
 .drawer-add .input { flex: 1; min-width: 0; }
 .drawer-add .btn { flex: 0 0 auto; }
