@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% load static %}
+{% block bodyclass %}no-tabbar{% endblock %}
+{% block title %}拍照框选 · 错题录入{% endblock %}
+
+{% block header %}
+<header class="appbar center">
+  <a class="back" href="{% url 'notebook:mistake_create' %}" aria-label="返回">
+    <svg class="ico"><use href="#i-back"/></svg>
+  </a>
+  <h2 class="appbar-title">错题录入</h2>
+  <span style="width:34px"></span>
+</header>
+{% endblock %}
+
+{% block content %}
+<main class="capture-screen" id="capture-screen"
+      data-upload-url="{% url 'notebook:mistake_capture_upload' %}"
+      data-next-url="{{ next_url }}">
+  <section class="cam-stage" id="cam-stage">
+    <video id="cam-video" playsinline autoplay muted></video>
+    <img id="cam-photo" alt="待框选的错题照片" hidden>
+    <div class="cam-grid" id="cam-grid" aria-hidden="true"></div>
+    <p class="cam-hint" id="cam-hint">请平行纸面<br>文字对齐参考线</p>
+    <p class="cam-warn" id="cam-warn" hidden>这台设备打不开摄像头，点下面「相册导入」选一张照片就行</p>
+    <div class="crop-box" id="crop-box" hidden>
+      <span class="crop-handle nw" data-handle="nw"></span>
+      <span class="crop-handle ne" data-handle="ne"></span>
+      <span class="crop-handle sw" data-handle="sw"></span>
+      <span class="crop-handle se" data-handle="se"></span>
+    </div>
+  </section>
+
+  <p class="capture-tip" id="capture-tip">只选一道题，分类更精准</p>
+
+  <div class="cam-bar" id="cam-bar">
+    <label class="cam-side" for="album-input">
+      <svg class="ico"><use href="#i-image"/></svg>
+      相册导入
+    </label>
+    <input id="album-input" type="file" accept="image/*" hidden>
+    <button type="button" class="cam-shutter" id="btn-shutter" aria-label="拍照">
+      <span class="cam-dot"></span>
+      <em>拍照题</em>
+    </button>
+    <span class="cam-side is-blank"></span>
+  </div>
+
+  <div class="cam-bar" id="crop-bar" hidden>
+    <button type="button" class="cam-side" id="btn-retake">
+      <svg class="ico"><use href="#i-back"/></svg>
+      重拍
+    </button>
+    <button type="button" class="cam-shutter ok" id="btn-confirm" aria-label="确认这道题">
+      <svg class="ico"><use href="#i-check"/></svg>
+    </button>
+    <button type="button" class="cam-side" id="btn-rotate">
+      <svg class="ico"><use href="#i-export"/></svg>
+      右转
+    </button>
+  </div>
+</main>
+<script src="{% static 'js/capture.js' %}?v={{ static_ver }}"></script>
+{% endblock %}
+
+{% block tabbar %}{% endblock %}

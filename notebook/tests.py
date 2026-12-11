@@ -455,6 +455,57 @@ class UploadAndCrudTests(BaseSetUp):
         self.assertEqual(Mistake.objects.count(), 1)
         self.assertContains(resp, "没有重复收录")
 
+    def test_capture_page_has_crop_and_rotate(self):
+        """拍照页要有九宫格、快门、相册导入、重拍和右转，不能直接塞整张图。"""
+        self.login()
+        page = self.client.get(reverse("notebook:mistake_capture")).content.decode()
+        self.assertIn('id="cam-grid"', page)
+        self.assertIn('id="btn-shutter"', page)
+        self.assertIn('id="album-input"', page)
+        self.assertIn('id="crop-box"', page)
+        self.assertIn('id="btn-retake"', page)
+        self.assertIn('id="btn-rotate"', page)
+        self.assertIn('id="btn-confirm"', page)
+        self.assertIn("只选一道题，分类更精准", page)
+        self.assertIn("请平行纸面", page)
+        self.assertIn("js/capture.js", page)
+
+        # 录入页的拍照位改成进框选页，不再直接收整张图
+        entry = self.client.get(reverse("notebook:mistake_create")).content.decode()
+        self.assertIn(reverse("notebook:mistake_capture"), entry)
+        self.assertNotIn('id="id_image"', entry)
+
+        # 首页大按钮和底部相机都直接进相机页
+        home = self.client.get(reverse("notebook:home")).content.decode()
+        self.assertGreaterEqual(home.count(reverse("notebook:mistake_capture")), 2)
+
+    def test_cropped_photo_becomes_mistake(self):
+        """框选上传的裁剪图会暂存，确认后作为错题图片存下来。"""
+        self.login()
+        shot = SimpleUploadedFile("crop.png", PNG_1PX, content_type="image/png")
+        resp = self.client.post(
+            reverse("notebook:mistake_capture_upload"), {"image": shot}
+        )
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertTrue(data["ok"])
+
+        preview = self.client.get(data["url"])
+        self.assertEqual(preview.status_code, 200)
+        preview.close()
+
+        entry = self.client.get(reverse("notebook:mistake_create")).content.decode()
+        self.assertIn('class="shot-preview"', entry)
+
+        self.client.post(
+            reverse("notebook:mistake_create"),
+            {"subject": self.subject.pk, "stem": "框选出来的题"},
+            follow=True,
+        )
+        mistake = Mistake.objects.latest("id")
+        self.assertTrue(mistake.image)
+        self.assertEqual(self.client.session.get("pending_crops"), [])
+
     def test_photo_mistake_only_counts_in_total(self):
         """拍照录入算进「已收录」，但不算进各科资料那一行的数字。"""
         self.login()

@@ -6,7 +6,7 @@
   <a class="tab {% if active_tab == 'notebook' %}on{% endif %}" href="{% url 'notebook:notebook' %}">
     <svg class="ico"><use href="#i-book"/></svg><span>错题本</span>
   </a>
-  <a class="tab-cam" href="{% url 'notebook:mistake_create' %}" aria-label="错题录入">
+  <a class="tab-cam" href="{% url 'notebook:mistake_capture' %}" aria-label="错题录入">
     <span class="cam"><svg class="ico"><use href="#i-camera"/></svg></span>
   </a>
   <a class="tab {% if active_tab == 'documents' %}on{% endif %}" href="{% url 'notebook:documents' %}">

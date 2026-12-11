@@ -40,6 +40,17 @@ urlpatterns = [
         name="subject_detail",
     ),
     path("mistakes/new/", views.mistake_create, name="mistake_create"),
+    path("mistakes/new/capture/", views.mistake_capture, name="mistake_capture"),
+    path(
+        "mistakes/new/capture/upload/",
+        views.mistake_capture_upload,
+        name="mistake_capture_upload",
+    ),
+    path(
+        "mistakes/new/crop/<str:key>/",
+        views.mistake_crop_photo,
+        name="mistake_crop_photo",
+    ),
     path("mistakes/<int:pk>/", views.mistake_detail, name="mistake_detail"),
     path("mistakes/<int:pk>/delete/", views.mistake_delete, name="mistake_delete"),
     path("tags/add/", views.tag_add, name="tag_add"),

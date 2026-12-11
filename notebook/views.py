@@ -10,7 +10,9 @@
 """
 
 import os
+import re
 import threading
+import uuid
 from datetime import timedelta
 from functools import lru_cache, wraps
 from io import BytesIO
@@ -21,8 +23,10 @@ from django.contrib import messages
 from django.contrib.auth import login, logout
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import User
+from django.core.files.storage import default_storage
 from django.db.models import Count, ProtectedError, Q
 from django.core.files.base import ContentFile
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.mail import EmailMessage
 from django.http import FileResponse, Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -269,6 +273,68 @@ def mistake_detail(request, pk):
     )
 
 
+# ---------------------------------------------------------------- 拍照框选
+_CROP_KEY_RE = re.compile(r"^[0-9a-f]{32}$")
+
+
+def pending_crops(request):
+    """刚框选好、还没落成错题的裁剪图（存在 session 里的 key 列表）。"""
+    keys = request.session.get("pending_crops") or []
+    return [
+        {"key": k, "url": reverse("notebook:mistake_crop_photo", args=[k])}
+        for k in keys
+        if _CROP_KEY_RE.match(k)
+    ]
+
+
+@login_required
+def mistake_capture(request):
+    """拍照 / 相册导入 → 框选旋转 → 确认：裁剪结果暂存，再回录入页填科目和答案。"""
+    back = request.GET.get("next") or reverse("notebook:mistake_create")
+    if not back.startswith("/") or back.startswith("//"):
+        back = reverse("notebook:mistake_create")
+    return render(
+        request,
+        "mistake_capture.html",
+        {
+            "active_tab": "home",
+            "next_url": back,
+        },
+    )
+
+
+@login_required
+@require_POST
+def mistake_capture_upload(request):
+    """接收前端裁剪好的图（canvas 导出的 png），存成待录入的临时图。"""
+    shot = request.FILES.get("image")
+    if not shot:
+        return JsonResponse({"ok": False, "error": "没有收到图片"}, status=400)
+    key = uuid.uuid4().hex
+    default_storage.save(f"crops/{key}.png", ContentFile(shot.read()))
+    # 上一次没落地的裁剪图顺手清掉，不留垃圾文件
+    for old in request.session.get("pending_crops") or []:
+        if old != key and _CROP_KEY_RE.match(old):
+            default_storage.delete(f"crops/{old}.png")
+    request.session["pending_crops"] = [key]
+    return JsonResponse(
+        {"ok": True, "key": key, "url": reverse("notebook:mistake_crop_photo", args=[key])}
+    )
+
+
+@login_required
+def mistake_crop_photo(request, key):
+    """把待录入的裁剪图喂给录入页预览。"""
+    if not _CROP_KEY_RE.match(key):
+        raise Http404("图片不存在")
+    path = f"crops/{key}.png"
+    if not default_storage.exists(path):
+        raise Http404("图片不存在")
+    return FileResponse(
+        default_storage.open(path, "rb"), content_type="image/png"
+    )
+
+
 @login_required
 def mistake_create(request):
     """错题录入：拍照 / 相册导入 → 选科目年级 → 填答案 → 确认。"""
@@ -277,8 +343,19 @@ def mistake_create(request):
     done = None
     locked_subject = None
     from_library = request.GET.get("from") == "library"
+    crops = pending_crops(request)
     if request.method == "POST":
-        form = MistakeQuickForm(request.POST, request.FILES)
+        files = request.FILES
+        # 拍照页框选好的图还没落到表单里：把它当成这次上传的图片
+        if crops and not request.FILES.get("image"):
+            crop = crops[0]
+            with default_storage.open(f"crops/{crop['key']}.png", "rb") as fh:
+                raw = fh.read()
+            files = request.FILES.copy()
+            files["image"] = SimpleUploadedFile(
+                f"crop-{crop['key'][:8]}.png", raw, content_type="image/png"
+            )
+        form = MistakeQuickForm(request.POST, files)
         if form.is_valid():
             mistake = form.save(commit=False)
             mistake.owner = request.user
@@ -314,8 +391,16 @@ def mistake_create(request):
                 form.save_tags(mistake)
                 done = mistake
                 messages.success(request, "错题已收录")
+            # 用掉的裁剪图删掉，只留图片副本在原错题上
+            for crop in crops:
+                try:
+                    default_storage.delete(f"crops/{crop['key']}.png")
+                except OSError:
+                    pass  # 图片正被预览读着，删不掉也不影响（下次上传会再清）
+            request.session["pending_crops"] = []
+            crops = []
         else:
-            messages.error(request, "还差一点：选科目，或者上传图片/写题干")
+            messages.error(request, "还差一点：选科目，或者拍照/写题干")
     else:
         # 科目默认不选中：由用户按实际情况自行单选，不在进入页面时预选任何科目
         initial = {}
@@ -348,6 +433,7 @@ def mistake_create(request):
             "grades": GRADE_CHOICES,
             "locked_subject": locked_subject,
             "from_library": from_library,
+            "crops": crops,
         },
     )
 
