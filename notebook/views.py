@@ -991,6 +991,22 @@ def document_delete(request, pk):
 def mine(request):
     """我的：头像 / 昵称、云空间、关于、联系客服、投诉与疑问、其他设置。"""
     profile = get_profile(request.user)
+    return render(
+        request,
+        "mine.html",
+        {
+            "active_tab": "mine",
+            "profile": profile,
+            "grades": GRADE_CHOICES,
+            "stats": user_stats(request.user),
+        },
+    )
+
+
+@login_required
+def profile_edit(request):
+    """编辑资料：单独的页面，不在「我的」页里就地展开表单。"""
+    profile = get_profile(request.user)
     if request.method == "POST":
         form = ProfileForm(request.POST, request.FILES, instance=profile)
         if form.is_valid():
@@ -1000,16 +1016,13 @@ def mine(request):
         messages.error(request, "保存失败，请检查填写内容")
     else:
         form = ProfileForm(instance=profile)
-
     return render(
         request,
-        "mine.html",
+        "profile_edit.html",
         {
             "active_tab": "mine",
             "profile": profile,
             "form": form,
-            "grades": GRADE_CHOICES,
-            "stats": user_stats(request.user),
         },
     )
 

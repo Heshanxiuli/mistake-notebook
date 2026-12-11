@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% block bodyclass %}no-tabbar{% endblock %}
+{% block title %}编辑资料 · 我的{% endblock %}
+
+{% block header %}
+<header class="appbar">
+  <a class="appbar-action" href="{% url 'notebook:mine' %}" aria-label="返回">
+    <svg class="ico"><use href="#i-back"/></svg>
+  </a>
+  <h2 class="appbar-title">编辑资料</h2>
+  <span class="appbar-action"></span>
+</header>
+{% endblock %}
+
+{% block content %}
+<div class="profile-card" style="margin-bottom:14px;">
+  <div class="avatar">
+    {% if profile.avatar %}
+      <img src="{{ profile.avatar.url }}" alt="头像">
+    {% else %}
+      {{ profile.display_name|slice:":1" }}
+    {% endif %}
+  </div>
+  <div class="row-text">
+    <div class="profile-name">{{ profile.display_name }}</div>
+    <div class="profile-meta">{{ profile.grade }}{% if profile.school %} · {{ profile.school }}{% endif %}</div>
+  </div>
+</div>
+
+<form method="post" enctype="multipart/form-data" class="edit-page">
+  {% csrf_token %}
+
+  <div class="edit-card">
+    <div class="field">
+      <label for="{{ form.nickname.id_for_label }}">昵称</label>
+      {{ form.nickname }}
+    </div>
+    <div class="field">
+      <label for="{{ form.grade.id_for_label }}">年级</label>
+      {{ form.grade }}
+    </div>
+    <div class="field">
+      <label for="{{ form.school.id_for_label }}">学校</label>
+      {{ form.school }}
+    </div>
+    <div class="field">
+      <label>头像</label>
+      <div class="avatar-edit-row">
+        <span class="avatar avatar-sm">
+          {% if profile.avatar %}
+            <img src="{{ profile.avatar.url }}" alt="头像">
+          {% else %}
+            {{ profile.display_name|slice:":1" }}
+          {% endif %}
+        </span>
+        <label class="avatar-pick">
+          <input type="file" name="{{ form.avatar.html_name }}" accept="image/*">
+          <span>选择新头像</span>
+        </label>
+      </div>
+      <p class="field-hint">选一张正方形照片效果最好，支持 jpg / png；不选就保持现在的头像</p>
+    </div>
+  </div>
+
+  <button class="btn btn-primary btn-block" type="submit">保存资料</button>
+  <a class="btn btn-ghost btn-block" style="margin-top:10px;" href="{% url 'notebook:mine' %}">取消</a>
+</form>
+{% endblock %}
+
+{% block tabbar %}{% endblock %}

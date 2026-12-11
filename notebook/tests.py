@@ -86,6 +86,34 @@ class PageTests(BaseSetUp):
             with self.subTest(page=name):
                 self.assertEqual(self.client.get(reverse(f"notebook:{name}")).status_code, 200)
 
+    def test_mine_has_no_inline_edit_entry(self):
+        """「我的」页右上角不再有「编辑资料」，页内也不再就地展开表单。"""
+        self.login()
+        resp = self.client.get(reverse("notebook:mine"))
+        html = resp.content.decode()
+        self.assertNotIn('href="#edit"', html)
+        self.assertNotIn("<details", html)
+        self.assertNotIn("data-open-edit", html)
+        self.assertNotIn(">编辑资料<", html)
+        # 铅笔图标改成跳独立编辑页
+        self.assertIn(reverse("notebook:profile_edit"), html)
+
+    def test_profile_edit_page_saves(self):
+        self.login()
+        page = self.client.get(reverse("notebook:profile_edit"))
+        self.assertEqual(page.status_code, 200)
+        self.assertContains(page, "保存资料")
+        self.assertNotContains(page, 'class="tabbar"')
+
+        resp = self.client.post(
+            reverse("notebook:profile_edit"),
+            {"nickname": "新昵称", "grade": "六年级上学期", "school": "实验小学"},
+            follow=True,
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.redirect_chain[-1][0], reverse("notebook:mine"))
+        self.assertContains(resp, "新昵称")
+
     def test_subject_and_detail_pages_ok(self):
         self.login()
         m = self.make_mistake()

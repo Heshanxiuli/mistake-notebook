@@ -1574,3 +1574,36 @@ body.no-tabbar .doc-frame { height: calc(100vh - 150px); }
   box-shadow: 0 8px 22px rgba(88, 48, 160, .10);
 }
 .doc-pager { text-align: center; font-size: 11.5px; color: #a08fb8; margin: 10px 0 0; }
+
+/* 编辑资料页 */
+.edit-page { margin: 0; }
+.edit-card {
+  background: #fff; border-radius: 18px; padding: 14px 16px 6px;
+  box-shadow: var(--shadow-card, 0 10px 26px rgba(88, 48, 160, .07));
+  margin-bottom: 18px;
+}
+.edit-card .field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
+.edit-card .field label { font-size: 12.5px; font-weight: 700; color: #6b5a86; }
+.edit-card .input {
+  width: 100%; height: 42px; padding: 0 12px;
+  border: 1px solid #e8dcfb; border-radius: 12px;
+  background: #fdfbff; font-size: 14px; font-family: inherit; color: var(--ink);
+}
+.edit-card .input:focus { outline: none; border-color: var(--brand-500, #a78bfa); background: #fff; }
+.field-hint { font-size: 11px; color: #a08fb8; margin: 2px 0 0; }
+
+/* 编辑资料页：头像选择 */
+.avatar-edit-row { display: flex; align-items: center; gap: 14px; }
+.avatar.avatar-sm { width: 56px; height: 56px; font-size: 20px; flex: 0 0 auto; }
+.avatar-pick { position: relative; display: inline-flex; }
+.avatar-pick input[type="file"] {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  opacity: 0; cursor: pointer;
+}
+.avatar-pick span {
+  display: inline-flex; align-items: center; height: 34px; padding: 0 16px;
+  border: 1px solid #e3d7ff; border-radius: 999px;
+  background: #f8f4ff; color: var(--brand-700, #6d4bb3);
+  font-size: 12.5px; font-weight: 700;
+}
+.edit-card select.input { appearance: none; }

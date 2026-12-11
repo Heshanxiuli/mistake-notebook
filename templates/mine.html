@@ -4,7 +4,7 @@
 {% block header %}
 <header class="appbar">
   <h2 class="appbar-title">我的</h2>
-  <a class="appbar-action" href="#edit" data-open-edit>编辑资料</a>
+  <span class="appbar-action"></span>
 </header>
 {% endblock %}
 
@@ -21,7 +21,7 @@
     <div class="profile-name">{{ profile.display_name }}</div>
     <div class="profile-meta">{{ profile.grade }}{% if profile.school %} · {{ profile.school }}{% endif %}</div>
   </div>
-  <a class="profile-edit" href="#edit" data-open-edit aria-label="编辑资料">
+  <a class="profile-edit" href="{% url 'notebook:profile_edit' %}" aria-label="编辑资料">
     <svg class="ico"><use href="#i-edit"/></svg>
   </a>
 </div>
@@ -51,33 +51,11 @@
     <span class="go"><svg class="ico"><use href="#i-next"/></svg></span>
   </a>
 
-  <details class="menu-item" id="edit">
-    <summary class="menu-row">
-      <svg class="ico"><use href="#i-settings"/></svg>其他设置
-      <span class="tag">昵称 / 年级 / 头像</span>
-      <span class="go"><svg class="ico"><use href="#i-down"/></svg></span>
-    </summary>
-    <form method="post" enctype="multipart/form-data" class="edit-form">
-      {% csrf_token %}
-      <div class="field">
-        <label for="{{ form.nickname.id_for_label }}">昵称</label>
-        {{ form.nickname }}
-      </div>
-      <div class="field">
-        <label for="{{ form.grade.id_for_label }}">年级</label>
-        {{ form.grade }}
-      </div>
-      <div class="field">
-        <label for="{{ form.school.id_for_label }}">学校</label>
-        {{ form.school }}
-      </div>
-      <div class="field">
-        <label for="{{ form.avatar.id_for_label }}">头像</label>
-        {{ form.avatar }}
-      </div>
-      <button class="btn btn-primary btn-block" type="submit">保存资料</button>
-    </form>
-  </details>
+  <a class="menu-row" href="{% url 'notebook:profile_edit' %}">
+    <svg class="ico"><use href="#i-settings"/></svg>其他设置
+    <span class="tag">昵称 / 年级 / 头像</span>
+    <span class="go"><svg class="ico"><use href="#i-next"/></svg></span>
+  </a>
 
   {% if profile.is_manager %}
     <a class="menu-row" href="{% url 'notebook:manage' %}">

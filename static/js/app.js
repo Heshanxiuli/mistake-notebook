@@ -121,14 +121,6 @@
     }
   }
 
-  // ---------------------------------------------------------------- 我的：展开编辑资料
-  var editPanel = document.getElementById("edit");
-  Array.prototype.forEach.call(document.querySelectorAll("[data-open-edit]"), function (link) {
-    link.addEventListener("click", function () {
-      if (editPanel) editPanel.open = true;
-    });
-  });
-
   // ---------------------------------------------------------------- 版本 / 年级下拉
   function closePickers(except) {
     Array.prototype.forEach.call(document.querySelectorAll(".picker.is-open"), function (picker) {

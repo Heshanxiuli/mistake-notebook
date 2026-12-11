@@ -69,6 +69,7 @@ urlpatterns = [
     path("papers/<int:pk>/rename/", views.paper_rename, name="paper_rename"),
     # 我的
     path("mine/", views.mine, name="mine"),
+    path("mine/edit/", views.profile_edit, name="profile_edit"),
     path("about/", views.about, name="about"),
     # 管理端
     path("manage/", views.manage_dashboard, name="manage"),
