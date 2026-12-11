@@ -1366,6 +1366,7 @@ details.menu-card[open] > summary .go .ico { transform: rotate(180deg); }
   transition: transform .25s ease;
 }
 .sort-drawer.is-open { transform: none; }
+.sort-drawer.is-loading { opacity: .55; pointer-events: none; }
 .drawer-head {
   display: flex; align-items: center; justify-content: space-between;
   font-size: 15px; font-weight: 700; color: var(--ink);

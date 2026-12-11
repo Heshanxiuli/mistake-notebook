@@ -234,13 +234,97 @@
   if (closeBtn) closeBtn.addEventListener("click", function () { setDrawer(false); });
   if (mask) mask.addEventListener("click", function () { setDrawer(false); });
 
+  // 「添加分组」是整页 POST，回来时把面板按原样支起来，别让人以为闪退了
+  if (drawer) {
+    var addForm = drawer.querySelector(".drawer-add");
+    if (addForm) {
+      addForm.addEventListener("submit", function () {
+        try { sessionStorage.setItem("sort-drawer-open", "1"); } catch (err) {}
+      });
+    }
+    try {
+      if (sessionStorage.getItem("sort-drawer-open") === "1") {
+        sessionStorage.removeItem("sort-drawer-open");
+        setDrawer(true);
+      }
+    } catch (err) {}
+  }
+
+  // 左侧的「按题型 / 按知识点 / 加入顺序 / 加入顺序 / 由易到难」原来都是整页跳转，
+  // 一跳转面板状态就没了，看着像闪退。这里改成局部刷新：只换面板内容和右侧题目。
+  var syncing = false;
+  function syncSort(url) {
+    if (!drawer || syncing) return;
+    syncing = true;
+    drawer.classList.add("is-loading");
+    fetch(url, { headers: { "X-Requested-With": "fetch" } })
+      .then(function (r) { return r.text(); })
+      .then(function (html) {
+        var doc = new DOMParser().parseFromString(html, "text/html");
+
+        var newTabs = doc.querySelector(".seg-tabs");
+        var oldTabs = drawer.querySelector(".seg-tabs");
+        if (newTabs && oldTabs) oldTabs.replaceWith(newTabs);
+
+        var newRadios = doc.querySelector(".sort-radios");
+        var oldRadios = drawer.querySelector(".sort-radios");
+        if (newRadios && oldRadios) oldRadios.replaceWith(newRadios);
+
+        var newList = doc.querySelector(".drawer-list");
+        var oldList = drawer.querySelector(".drawer-list");
+        if (newList && oldList) oldList.replaceWith(newList);
+
+        var newGroups = doc.querySelector(".sheet-groups");
+        var oldGroups = document.querySelector(".sheet-groups");
+        var sheet = document.querySelector(".preview-sheet");
+        if (newGroups && oldGroups) oldGroups.replaceWith(newGroups);
+        else if (newGroups && sheet && sheet.parentNode) sheet.parentNode.insertBefore(newGroups, sheet);
+        else if (!newGroups && oldGroups) oldGroups.remove();
+
+        var newSheet = doc.querySelector(".preview-sheet");
+        if (newSheet && sheet) sheet.innerHTML = newSheet.innerHTML;
+
+        var newDl = doc.querySelector("#download-form");
+        if (newDl) {
+          ["group", "sort"].forEach(function (name) {
+            var from = newDl.querySelector('input[name="' + name + '"]');
+            var to = document.querySelector('#download-form input[name="' + name + '"]');
+            if (from && to) to.value = from.value;
+          });
+        }
+
+        if (window.history && history.replaceState) {
+          history.replaceState(null, "", url);
+        }
+      })
+      .catch(function () {
+        // 局部刷新失败就老老实实整页跳，至少结果是对的
+        window.location.href = url;
+      })
+      .then(function () {
+        syncing = false;
+        drawer.classList.remove("is-loading");
+      });
+  }
+
+  if (drawer) {
+    drawer.addEventListener("click", function (e) {
+      var link = e.target.closest(".seg, .radio");
+      if (!link) return;
+      var href = link.getAttribute("href");
+      if (!href) return;
+      e.preventDefault();
+      syncSort(link.href);
+    });
+  }
+
   document.addEventListener("click", function (e) {
     var chip = e.target.closest("[data-jump]");
     if (!chip) return;
     e.preventDefault();
     var target = document.getElementById("q-" + chip.getAttribute("data-jump"));
     if (!target) return;
-    setDrawer(false);
+    // 只跳转、不收起面板，面板留着才好接着点别的
     target.scrollIntoView({ behavior: "smooth", block: "center" });
     target.classList.add("is-flash");
     setTimeout(function () { target.classList.remove("is-flash"); }, 1200);
