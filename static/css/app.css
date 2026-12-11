@@ -1391,10 +1391,6 @@ details.menu-card[open] > summary .go .ico { transform: rotate(180deg); }
 .doc-rows { display: flex; flex-direction: column; }
 .doc-row { display: flex; align-items: center; gap: 10px; padding: 10px 2px; border-bottom: 1px solid #faf7ff; }
 .doc-row:last-child { border-bottom: 0; }
-/* 文件夹内：每天最多直观摆 3 条，其余折进「更多记录」 */
-.doc-row.is-hidden-extra { display: none; }
-/* 展开后必须还原成 block：doc-swipe 行靠绝对定位的删除层，变成 flex 会把内容压窄、露出删除条 */
-.date-group.is-expanded .doc-row.is-hidden-extra { display: block; }
 .folder-card .date-group { margin-top: 14px; }
 .folder-card .date-group:first-child { margin-top: 4px; }
 .folder-card .more-link { margin: 8px 0 4px; }
@@ -1521,6 +1517,10 @@ details.menu-card[open] > summary .go .ico { transform: rotate(180deg); }
   font-size: 12.5px; font-weight: 700; letter-spacing: .5px;
   border-radius: 0 14px 14px 0; cursor: pointer;
 }
+/* 文件夹内：每天最多直观摆 3 条，其余折进「更多记录」。
+   必须写在 .doc-row.doc-swipe 之后，否则 display:block 会把隐藏规则盖掉 */
+.doc-row.doc-swipe.is-hidden-extra { display: none; }
+.date-group.is-expanded .doc-row.doc-swipe.is-hidden-extra { display: block; }
 .row-name-edit {
   font-size: 13.5px; font-weight: 600; color: var(--ink);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;

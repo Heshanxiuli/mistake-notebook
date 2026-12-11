@@ -1037,7 +1037,12 @@ class PrintPreviewTests(BaseSetUp):
 
         css = open(finders.find("css/app.css"), encoding="utf-8").read()
         self.assertIn(
-            ".date-group.is-expanded .doc-row.is-hidden-extra { display: block; }", css
+            ".date-group.is-expanded .doc-row.doc-swipe.is-hidden-extra { display: block; }",
+            css,
+        )
+        # 隐藏规则必须排在 .doc-row.doc-swipe 之后，否则会被 display:block 盖掉
+        self.assertLess(
+            css.index(".doc-row.doc-swipe {"), css.index(".doc-row.doc-swipe.is-hidden-extra")
         )
 
     def _make_doc(self, fmt="word"):
