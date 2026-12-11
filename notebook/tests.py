@@ -13,7 +13,17 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
-from .models import Chapter, Document, Folder, KnowledgeTag, Mistake, Paper, Section, Subject
+from .models import (
+    Chapter,
+    Document,
+    Folder,
+    KnowledgeTag,
+    Mistake,
+    Paper,
+    Profile,
+    Section,
+    Subject,
+)
 
 PNG_1PX = base64.b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
@@ -104,15 +114,28 @@ class PageTests(BaseSetUp):
         self.assertEqual(page.status_code, 200)
         self.assertContains(page, "保存资料")
         self.assertNotContains(page, 'class="tabbar"')
+        html = page.content.decode()
+        # 顶部预览卡去掉，头像变成表单项第一项，紧跟性别
+        self.assertEqual(html.count('class="avatar avatar-sm"'), 1)
+        self.assertIn("性别", html)
+        self.assertLess(html.index("头像"), html.index("性别"))
+        self.assertLess(html.index("性别"), html.index("昵称"))
 
         resp = self.client.post(
             reverse("notebook:profile_edit"),
-            {"nickname": "新昵称", "grade": "六年级上学期", "school": "实验小学"},
+            {
+                "nickname": "新昵称",
+                "gender": "女",
+                "grade": "六年级上学期",
+                "school": "实验小学",
+            },
             follow=True,
         )
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp.redirect_chain[-1][0], reverse("notebook:mine"))
         self.assertContains(resp, "新昵称")
+        profile = Profile.objects.get(user=self.user)
+        self.assertEqual(profile.gender, "女")
 
     def test_subject_and_detail_pages_ok(self):
         self.login()

@@ -1590,7 +1590,7 @@ body.no-tabbar .doc-frame { height: calc(100vh - 150px); }
   background: #fdfbff; font-size: 14px; font-family: inherit; color: var(--ink);
 }
 .edit-card .input:focus { outline: none; border-color: var(--brand-500, #a78bfa); background: #fff; }
-.field-hint { font-size: 11px; color: #a08fb8; margin: 2px 0 0; }
+.field-hint { font-size: 11px; color: #a08fb8; margin: 2px 0 10px; }
 
 /* 编辑资料页：头像选择 */
 .avatar-edit-row { display: flex; align-items: center; gap: 14px; }

@@ -101,9 +101,16 @@ class MistakeQuickForm(forms.ModelForm):
 
 
 class ProfileForm(forms.ModelForm):
+    gender = forms.ChoiceField(
+        label="性别",
+        required=False,
+        choices=[("", "未填写"), ("男", "男"), ("女", "女")],
+        widget=forms.Select(attrs={"class": "input"}),
+    )
+
     class Meta:
         model = Profile
-        fields = ["nickname", "school", "grade", "avatar"]
+        fields = ["nickname", "gender", "school", "grade", "avatar"]
         widgets = {
             "nickname": forms.TextInput(attrs={"class": "input", "placeholder": "昵称"}),
             "school": forms.TextInput(attrs={"class": "input", "placeholder": "学校"}),

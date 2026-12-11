@@ -13,36 +13,10 @@
 {% endblock %}
 
 {% block content %}
-<div class="profile-card" style="margin-bottom:14px;">
-  <div class="avatar">
-    {% if profile.avatar %}
-      <img src="{{ profile.avatar.url }}" alt="头像">
-    {% else %}
-      {{ profile.display_name|slice:":1" }}
-    {% endif %}
-  </div>
-  <div class="row-text">
-    <div class="profile-name">{{ profile.display_name }}</div>
-    <div class="profile-meta">{{ profile.grade }}{% if profile.school %} · {{ profile.school }}{% endif %}</div>
-  </div>
-</div>
-
 <form method="post" enctype="multipart/form-data" class="edit-page">
   {% csrf_token %}
 
   <div class="edit-card">
-    <div class="field">
-      <label for="{{ form.nickname.id_for_label }}">昵称</label>
-      {{ form.nickname }}
-    </div>
-    <div class="field">
-      <label for="{{ form.grade.id_for_label }}">年级</label>
-      {{ form.grade }}
-    </div>
-    <div class="field">
-      <label for="{{ form.school.id_for_label }}">学校</label>
-      {{ form.school }}
-    </div>
     <div class="field">
       <label>头像</label>
       <div class="avatar-edit-row">
@@ -59,6 +33,24 @@
         </label>
       </div>
       <p class="field-hint">选一张正方形照片效果最好，支持 jpg / png；不选就保持现在的头像</p>
+    </div>
+
+    <div class="field">
+      <label for="{{ form.gender.id_for_label }}">性别</label>
+      {{ form.gender }}
+    </div>
+
+    <div class="field">
+      <label for="{{ form.nickname.id_for_label }}">昵称</label>
+      {{ form.nickname }}
+    </div>
+    <div class="field">
+      <label for="{{ form.grade.id_for_label }}">年级</label>
+      {{ form.grade }}
+    </div>
+    <div class="field">
+      <label for="{{ form.school.id_for_label }}">学校</label>
+      {{ form.school }}
     </div>
   </div>
 

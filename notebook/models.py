@@ -57,6 +57,11 @@ ROLE_CHOICES = [
     ("admin", "管理员"),
 ]
 
+GENDER_CHOICES = [
+    ("男", "男"),
+    ("女", "女"),
+]
+
 # 教材版本：右上角下拉可切换，默认人教版
 VERSION_CHOICES = [
     ("renjiao", "人教版"),
@@ -417,6 +422,9 @@ class Profile(models.Model):
     school = models.CharField("学校", max_length=60, blank=True)
     grade = models.CharField("默认年级", max_length=20, choices=GRADE_CHOICES, default="六年级上学期")
     avatar = models.ImageField("头像", upload_to="avatars/", blank=True, null=True)
+    gender = models.CharField(
+        "性别", max_length=4, choices=GENDER_CHOICES, blank=True, default=""
+    )
     created_at = models.DateTimeField("注册时间", auto_now_add=True)
 
     class Meta:
