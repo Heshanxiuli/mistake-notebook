@@ -21,7 +21,7 @@ from django.contrib import messages
 from django.contrib.auth import login, logout
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import User
-from django.db.models import Count, ProtectedError
+from django.db.models import Count, ProtectedError, Q
 from django.core.files.base import ContentFile
 from django.core.mail import EmailMessage
 from django.http import FileResponse, Http404, HttpResponse, JsonResponse
@@ -45,6 +45,7 @@ from .models import (
     GRADE_CHOICES,
     VERSION_CHOICES,
     Chapter,
+    DocTrace,
     Document,
     Folder,
     KnowledgeTag,
@@ -647,6 +648,14 @@ def paper_create(request):
         note=f"{len(mistakes)} 道错题",
     )
     paper.mistakes.set(mistakes)
+    DocTrace.objects.create(
+        owner=request.user,
+        kind="paper",
+        title=paper.title,
+        subject=paper.subject.name if paper.subject else "",
+        detail=f"{len(mistakes)} 道错题",
+        paper=paper,
+    )
     messages.success(request, f"已生成《{paper.title}》，共 {len(mistakes)} 道题")
     return redirect("notebook:paper_print", pk=paper.pk)
 
@@ -755,14 +764,36 @@ def paper_download(request, pk):
 
     paper.export_count += 1
     paper.save(update_fields=["export_count"])
+    DocTrace.objects.create(
+        owner=request.user,
+        kind="download",
+        title=filename,
+        subject=paper.subject.name if paper.subject else "",
+        fmt=fmt,
+        size_bytes=len(data),
+        detail=f"已备份到「{folder.name}」",
+        paper=paper,
+        document=doc,
+    )
     messages.success(request, f"已导出到「{folder.name}」：{filename}")
     return redirect(f"{reverse('notebook:paper_print', args=[paper.pk])}?doc={doc.pk}")
 
 
 @login_required
 def document_download(request, pk):
-    """从「文档」页把导出的文件下载回来。"""
+    """从「文档」页把导出的文件下载回来，并在文档轨迹里留一条记录。"""
     doc = get_object_or_404(Document, pk=pk, owner=request.user)
+    DocTrace.objects.create(
+        owner=request.user,
+        kind="download",
+        title=doc.title,
+        subject=doc.paper.subject.name if doc.paper and doc.paper.subject else "",
+        fmt=doc.fmt,
+        size_bytes=doc.size_bytes,
+        detail=f"已备份到「{doc.folder.name}」" if doc.folder else "备份在文档页",
+        paper=doc.paper,
+        document=doc,
+    )
     return _document_response(doc, as_attachment=True)
 
 
@@ -937,6 +968,16 @@ def paper_export(request, pk):
     )
     paper.export_count += 1
     paper.save(update_fields=["export_count"])
+    DocTrace.objects.create(
+        owner=request.user,
+        kind="download",
+        title=filename,
+        subject=paper.subject.name if paper.subject else "",
+        fmt=fmt,
+        size_bytes=len(content) if isinstance(content, bytes) else len(content.encode("utf-8")),
+        detail="直接下载，未存入文档页",
+        paper=paper,
+    )
     return resp
 
 
@@ -1001,6 +1042,33 @@ def mine(request):
             "profile": profile,
             "grades": GRADE_CHOICES,
             "stats": user_stats(request.user),
+        },
+    )
+
+
+@login_required
+def doc_traces(request):
+    """文档轨迹：试卷生成 / 文件下载两类记录，右上角可搜索。"""
+    q = request.GET.get("q", "").strip()
+    traces = DocTrace.objects.filter(owner=request.user).select_related(
+        "paper", "document", "document__folder"
+    )
+    if q:
+        traces = traces.filter(
+            Q(title__icontains=q) | Q(subject__icontains=q) | Q(detail__icontains=q)
+        )
+    paper_rows = list(traces.filter(kind="paper")[:100])
+    download_rows = list(traces.filter(kind="download")[:100])
+    return render(
+        request,
+        "doc_traces.html",
+        {
+            "active_tab": "mine",
+            "q": q,
+            "paper_rows": paper_rows,
+            "download_rows": download_rows,
+            "paper_total": traces.filter(kind="paper").count(),
+            "download_total": traces.filter(kind="download").count(),
         },
     )
 

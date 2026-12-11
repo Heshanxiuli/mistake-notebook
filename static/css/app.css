@@ -1703,3 +1703,37 @@ select.input {
 select.input:invalid { color: #b6abc9; }
 .edit-card textarea.input::placeholder,
 .edit-card textarea.input::-webkit-input-placeholder { font-size: 11.5px; color: #b6abc9; }
+
+/* 文档轨迹 */
+.trace-search { display: flex; gap: 8px; margin-bottom: 12px; }
+.trace-search .input { flex: 1; }
+.trace-search .btn { flex: 0 0 auto; padding: 0 18px; height: 44px; font-size: 13px; }
+.trace-summary {
+  display: flex; gap: 8px; margin-bottom: 12px;
+}
+.trace-summary span {
+  flex: 1; background: #fff; border-radius: 14px; padding: 10px 12px;
+  font-size: 11.5px; color: #8b7aa8; box-shadow: var(--shadow-card);
+}
+.trace-summary b { font-size: 15px; color: var(--brand-700); margin-left: 2px; }
+.trace-list { display: grid; gap: 8px; }
+.trace-row {
+  display: flex; align-items: center; gap: 10px;
+  padding: 10px 10px; border-radius: 14px; background: var(--brand-50);
+  color: inherit;
+}
+.trace-badge {
+  flex: 0 0 auto; min-width: 38px; text-align: center;
+  padding: 4px 6px; border-radius: 8px; background: #fff;
+  font-size: 10.5px; font-weight: 700; color: var(--brand-700);
+}
+.trace-main { flex: 1; min-width: 0; }
+.trace-title {
+  font-size: 12.5px; font-weight: 700; color: var(--ink); margin: 0 0 3px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.trace-meta { font-size: 10.5px; color: #8b7aa8; margin: 0; }
+.trace-row .go { color: #b6a4d6; }
+.trace-empty { font-size: 11.5px; color: #a08fb8; margin: 0; line-height: 1.7; }
+
+.trace-search[hidden] { display: none; }

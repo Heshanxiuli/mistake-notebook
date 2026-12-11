@@ -16,6 +16,7 @@ from django.urls import reverse
 
 from .models import (
     Chapter,
+    DocTrace,
     Document,
     Folder,
     KnowledgeTag,
@@ -628,6 +629,75 @@ class PaperExportTests(BaseSetUp):
         self.client.post(reverse("notebook:paper_print", args=[paper.pk]), {"title": "期末冲刺卷"})
         paper.refresh_from_db()
         self.assertEqual(paper.title, "期末冲刺卷")
+
+    def test_paper_create_and_export_leave_traces(self):
+        """生成试卷、下载导出文件都写进文档轨迹。"""
+        self.login()
+        m = self.make_mistake()
+        self.client.post(reverse("notebook:paper_create"), {"ids": [m.pk]})
+        paper = Paper.objects.get()
+        self.assertEqual(DocTrace.objects.filter(owner=self.user, kind="paper").count(), 1)
+        trace = DocTrace.objects.get(kind="paper")
+        self.assertEqual(trace.title, paper.title)
+        self.assertEqual(trace.paper, paper)
+        self.assertIn("1 道错题", trace.detail)
+
+        self.client.post(reverse("notebook:paper_download", args=[paper.pk]), {"format": "pdf"})
+        doc = Document.objects.get()
+        downloads = DocTrace.objects.filter(kind="download")
+        self.assertEqual(downloads.count(), 1)
+        self.assertEqual(downloads[0].document, doc)
+        self.assertEqual(downloads[0].fmt, "pdf")
+        self.assertGreater(downloads[0].size_bytes, 0)
+
+        # 从文档页再下一次，再记一条
+        self.client.get(reverse("notebook:document_download", args=[doc.pk]))
+        self.assertEqual(DocTrace.objects.filter(kind="download").count(), 2)
+
+
+class DocTracePageTests(BaseSetUp):
+    def test_mine_has_doc_trace_entry(self):
+        self.login()
+        html = self.client.get(reverse("notebook:mine")).content.decode()
+        self.assertIn("文档轨迹", html)
+        self.assertIn(reverse("notebook:doc_traces"), html)
+        self.assertNotIn("其他设置", html)
+
+    def test_trace_page_lists_both_sections_and_searches(self):
+        self.login()
+        m = self.make_mistake()
+        self.client.post(reverse("notebook:paper_create"), {"ids": [m.pk]})
+        paper = Paper.objects.get()
+        self.client.post(reverse("notebook:paper_download", args=[paper.pk]), {"format": "word"})
+
+        resp = self.client.get(reverse("notebook:doc_traces"))
+        html = resp.content.decode()
+        self.assertEqual(resp.status_code, 200)
+        for text in ["文档轨迹", "试卷生成", "文件下载", paper.title]:
+            with self.subTest(text=text):
+                self.assertIn(text, html)
+        self.assertNotContains(resp, 'class="tabbar"')
+        self.assertIn('id="trace-search-btn"', html)
+
+        hit = self.client.get(reverse("notebook:doc_traces"), {"q": paper.title})
+        self.assertIn(paper.title, hit.content.decode())
+        miss = self.client.get(reverse("notebook:doc_traces"), {"q": "不存在的卷子名"})
+        miss_html = miss.content.decode()
+        self.assertIn("没搜到", miss_html)
+        self.assertNotIn(paper.title, miss_html)
+
+    def test_trace_page_is_private(self):
+        self.login()
+        m = self.make_mistake()
+        self.client.post(reverse("notebook:paper_create"), {"ids": [m.pk]})
+        self.assertEqual(DocTrace.objects.count(), 1)
+
+        self.client.logout()
+        other = User.objects.create_user(username="other", password="pass12345678")
+        self.client.login(username="other", password="pass12345678")
+        html = self.client.get(reverse("notebook:doc_traces")).content.decode()
+        self.assertNotIn(Paper.objects.get().title, html)
+        self.assertIn("还没有生成过试卷", html)
 
 
 class ApiTests(BaseSetUp):

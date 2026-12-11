@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+{% block bodyclass %}no-tabbar{% endblock %}
+{% block title %}文档轨迹 · 我的{% endblock %}
+
+{% block header %}
+<header class="appbar">
+  <a class="back" href="{% url 'notebook:mine' %}" aria-label="返回">
+    <svg class="ico"><use href="#i-back"/></svg>
+  </a>
+  <h2 class="appbar-title">文档轨迹</h2>
+  <button class="appbar-action" type="button" id="trace-search-btn" aria-label="搜索">
+    <svg class="ico"><use href="#i-search"/></svg>
+  </button>
+</header>
+{% endblock %}
+
+{% block content %}
+<form class="trace-search" method="get" id="trace-search" {% if not q %}hidden{% endif %}>
+  <input class="input" type="search" name="q" value="{{ q }}" placeholder="搜试卷名、科目或备注">
+  <button class="btn btn-primary" type="submit">搜索</button>
+</form>
+
+<div class="trace-summary">
+  <span>试卷生成 <b>{{ paper_total }}</b> 次</span>
+  <span>文件下载 <b>{{ download_total }}</b> 次</span>
+</div>
+
+<section class="panel">
+  <h3 class="panel-title"><span class="dot-p"></span>试卷生成</h3>
+  {% if paper_rows %}
+    <div class="trace-list">
+      {% for row in paper_rows %}
+        {% if row.paper %}
+          <a class="trace-row" href="{% url 'notebook:paper_print' row.paper.pk %}">
+        {% else %}
+          <div class="trace-row">
+        {% endif %}
+          <span class="trace-badge">卷</span>
+          <div class="trace-main">
+            <p class="trace-title">{{ row.title }}</p>
+            <p class="trace-meta">
+              {% if row.subject %}{{ row.subject }} · {% endif %}{{ row.detail }} ·
+              {{ row.created_at|date:"m-d H:i" }}
+            </p>
+          </div>
+          {% if row.paper %}<span class="go"><svg class="ico"><use href="#i-next"/></svg></span>{% endif %}
+        {% if row.paper %}</a>{% else %}</div>{% endif %}
+      {% endfor %}
+    </div>
+  {% else %}
+    <p class="trace-empty">
+      {% if q %}没搜到名字里带「{{ q }}」的试卷{% else %}还没有生成过试卷，去错题本勾几道题组一份{% endif %}
+    </p>
+  {% endif %}
+</section>
+
+<section class="panel">
+  <h3 class="panel-title"><span class="dot-p"></span>文件下载</h3>
+  {% if download_rows %}
+    <div class="trace-list">
+      {% for row in download_rows %}
+        {% if row.document %}
+          <a class="trace-row" href="{% url 'notebook:document_view' row.document.pk %}">
+        {% elif row.paper %}
+          <a class="trace-row" href="{% url 'notebook:paper_print' row.paper.pk %}">
+        {% else %}
+          <div class="trace-row">
+        {% endif %}
+          <span class="trace-badge">{{ row.fmt|upper|default:"文件" }}</span>
+          <div class="trace-main">
+            <p class="trace-title">{{ row.title }}</p>
+            <p class="trace-meta">
+              {% if row.subject %}{{ row.subject }} · {% endif %}{% if row.size_text %}{{ row.size_text }} · {% endif %}{{ row.detail }} ·
+              {{ row.created_at|date:"m-d H:i" }}
+            </p>
+          </div>
+          {% if row.document or row.paper %}<span class="go"><svg class="ico"><use href="#i-next"/></svg></span>{% endif %}
+        {% if row.document or row.paper %}</a>{% else %}</div>{% endif %}
+      {% endfor %}
+    </div>
+  {% else %}
+    <p class="trace-empty">
+      {% if q %}没搜到名字里带「{{ q }}」的文件{% else %}还没有下载记录，导出的卷子和下载的文件都会记在这里{% endif %}
+    </p>
+  {% endif %}
+</section>
+
+<p class="field-hint" style="text-align:center;margin-top:14px;">每条记录都有一份备份留在文档页，删了记录也不影响文件本身</p>
+{% endblock %}
+
+{% block tabbar %}{% endblock %}

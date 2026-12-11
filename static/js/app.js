@@ -624,3 +624,17 @@
     box.hidden = false;
   });
 })();
+
+// 文档轨迹：右上角搜索按钮展开/收起搜索框
+(function () {
+  var btn = document.getElementById("trace-search-btn");
+  var form = document.getElementById("trace-search");
+  if (!btn || !form) return;
+  btn.addEventListener("click", function () {
+    form.hidden = !form.hidden;
+    if (!form.hidden) {
+      var input = form.querySelector('input[name="q"]');
+      if (input) input.focus();
+    }
+  });
+})();

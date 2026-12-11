@@ -70,6 +70,7 @@ urlpatterns = [
     # 我的
     path("mine/", views.mine, name="mine"),
     path("mine/edit/", views.profile_edit, name="profile_edit"),
+    path("mine/traces/", views.doc_traces, name="doc_traces"),
     path("about/", views.about, name="about"),
     path("about/changelog/", views.changelog, name="changelog"),
     path("contact/", views.contact, name="contact"),

@@ -408,6 +408,62 @@ class Document(models.Model):
         return f"{size} B"
 
 
+class DocTrace(models.Model):
+    """文档轨迹：每次生成试卷、每次下载文件都留一条记录，形成可查的备份台账。"""
+
+    KIND_CHOICES = [
+        ("paper", "试卷生成"),
+        ("download", "文件下载"),
+    ]
+
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        verbose_name="所属用户",
+        on_delete=models.CASCADE,
+        related_name="doc_traces",
+    )
+    kind = models.CharField("类型", max_length=10, choices=KIND_CHOICES)
+    title = models.CharField("名称", max_length=80)
+    subject = models.CharField("科目", max_length=20, blank=True)
+    fmt = models.CharField("格式", max_length=8, blank=True)
+    size_bytes = models.PositiveIntegerField("文件大小", default=0)
+    detail = models.CharField("补充说明", max_length=120, blank=True)
+    paper = models.ForeignKey(
+        Paper,
+        verbose_name="关联试卷",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="traces",
+    )
+    document = models.ForeignKey(
+        Document,
+        verbose_name="关联文档",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="traces",
+    )
+    created_at = models.DateTimeField("记录时间", auto_now_add=True)
+
+    class Meta:
+        verbose_name = "文档轨迹"
+        verbose_name_plural = "文档轨迹"
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.get_kind_display()} · {self.title}"
+
+    @property
+    def size_text(self):
+        size = self.size_bytes or 0
+        if size >= 1024 * 1024:
+            return f"{size / 1024 / 1024:.1f} MB"
+        if size >= 1024:
+            return f"{size / 1024:.0f} KB"
+        return f"{size} B" if size else ""
+
+
 class Profile(models.Model):
     """扩展用户档案：区分「学生用户」与「管理员」两种角色。"""
 
