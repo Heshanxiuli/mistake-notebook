@@ -707,6 +707,33 @@ class DocTracePageTests(BaseSetUp):
         self.assertNotIn("删除这条记录", html)
         self.assertNotIn("mistake_delete", html)
 
+    def test_trace_detail_back_returns_to_traces(self):
+        """从轨迹点进试卷/文件，左上角返回要回「文档轨迹」而不是文档页或错题本。"""
+        self.login()
+        m = self.make_mistake()
+        self.client.post(reverse("notebook:paper_create"), {"ids": [m.pk]})
+        paper = Paper.objects.get()
+        self.client.post(reverse("notebook:paper_download", args=[paper.pk]), {"format": "word"})
+        doc = Document.objects.get()
+
+        traces = self.client.get(reverse("notebook:doc_traces")).content.decode()
+        paper_url = reverse("notebook:paper_print", args=[paper.pk]) + "?from=traces"
+        doc_url = reverse("notebook:document_view", args=[doc.pk]) + "?from=traces"
+        self.assertIn(paper_url, traces)
+        self.assertIn(doc_url, traces)
+
+        traces_url = reverse("notebook:doc_traces")
+        pr = self.client.get(paper_url).content.decode()
+        self.assertIn(f'href="{traces_url}"', pr)
+        dv = self.client.get(doc_url).content.decode()
+        self.assertIn(f'href="{traces_url}"', dv)
+
+        # 不带 from 的常规入口行为不变
+        pr2 = self.client.get(reverse("notebook:paper_print", args=[paper.pk])).content.decode()
+        self.assertIn(f'href="{reverse("notebook:documents")}"', pr2)
+        dv2 = self.client.get(reverse("notebook:document_view", args=[doc.pk])).content.decode()
+        self.assertIn(f'href="{reverse("notebook:folder_detail", args=[doc.folder.pk])}"', dv2)
+
     def test_trace_page_is_private(self):
         self.login()
         m = self.make_mistake()

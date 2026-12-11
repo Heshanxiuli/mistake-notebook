@@ -4,7 +4,7 @@
 
 {% block header %}
 <header class="appbar center">
-  <a class="back" href="{% url 'notebook:documents' %}" aria-label="返回">
+  <a class="back" href="{% if request.GET.from == 'traces' %}{% url 'notebook:doc_traces' %}{% else %}{% url 'notebook:documents' %}{% endif %}" aria-label="返回">
     <svg class="ico"><use href="#i-back"/></svg>
   </a>
   <h2 class="appbar-title">打印预览</h2>
@@ -34,7 +34,7 @@
       <span class="small muted">{{ just_exported.title }} · {{ just_exported.size_text }}</span>
     </span>
     <span class="result-actions">
-      <a class="btn btn-sm" href="{% url 'notebook:documents' %}">查看文档</a>
+      <a class="btn btn-sm" href="{% url 'notebook:documents' %}{% if request.GET.from == 'traces' %}?from=traces{% endif %}">查看文档</a>
       <a class="btn btn-sm btn-primary" href="{% if paper.subject_id %}{% url 'notebook:subject_detail' paper.subject_id %}{% else %}{% url 'notebook:notebook' %}{% endif %}">继续打印</a>
     </span>
   </div>
@@ -97,16 +97,16 @@
   </div>
 
   <div class="seg-tabs">
-    <a class="seg{% if group == 'type' %} is-on{% endif %}" href="?group=type&amp;sort={{ sort }}">按题型</a>
-    <a class="seg{% if group == 'tag' %} is-on{% endif %}" href="?group=tag&amp;sort={{ sort }}">按知识点</a>
-    <a class="seg{% if group == 'order' %} is-on{% endif %}" href="?group=order&amp;sort={{ sort }}">按加入顺序</a>
+    <a class="seg{% if group == 'type' %} is-on{% endif %}" href="?group=type&amp;sort={{ sort }}{% if request.GET.from == 'traces' %}&amp;from=traces{% endif %}">按题型</a>
+    <a class="seg{% if group == 'tag' %} is-on{% endif %}" href="?group=tag&amp;sort={{ sort }}{% if request.GET.from == 'traces' %}&amp;from=traces{% endif %}">按知识点</a>
+    <a class="seg{% if group == 'order' %} is-on{% endif %}" href="?group=order&amp;sort={{ sort }}{% if request.GET.from == 'traces' %}&amp;from=traces{% endif %}">按加入顺序</a>
   </div>
 
   <div class="sort-radios">
-    <a class="radio{% if sort == 'added' %} is-on{% endif %}" href="?group={{ group }}&amp;sort=added">
+    <a class="radio{% if sort == 'added' %} is-on{% endif %}" href="?group={{ group }}&amp;sort=added{% if request.GET.from == 'traces' %}&amp;from=traces{% endif %}">
       <span class="dot"></span>加入顺序
     </a>
-    <a class="radio{% if sort == 'easy' %} is-on{% endif %}" href="?group={{ group }}&amp;sort=easy">
+    <a class="radio{% if sort == 'easy' %} is-on{% endif %}" href="?group={{ group }}&amp;sort=easy{% if request.GET.from == 'traces' %}&amp;from=traces{% endif %}">
       <span class="dot"></span>由易到难
     </a>
   </div>
@@ -142,6 +142,7 @@
       {% csrf_token %}
       <input type="hidden" name="group" value="{{ group }}">
       <input type="hidden" name="sort" value="{{ sort }}">
+      {% if request.GET.from == 'traces' %}<input type="hidden" name="from" value="traces">{% endif %}
 
       <p class="dialog-label">选择格式</p>
       <div class="chip-row" data-format-chips>

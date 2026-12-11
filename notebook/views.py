@@ -776,7 +776,8 @@ def paper_download(request, pk):
         document=doc,
     )
     messages.success(request, f"已导出到「{folder.name}」：{filename}")
-    return redirect(f"{reverse('notebook:paper_print', args=[paper.pk])}?doc={doc.pk}")
+    back = "&from=traces" if request.POST.get("from") == "traces" else ""
+    return redirect(f"{reverse('notebook:paper_print', args=[paper.pk])}?doc={doc.pk}{back}")
 
 
 @login_required

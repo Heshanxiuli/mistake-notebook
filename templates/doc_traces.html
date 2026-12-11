@@ -37,7 +37,7 @@
         {% for row in group.items %}
           {% if row.paper %}
             <a class="trace-card trace-link{% if forloop.counter > 3 %} is-hidden-extra{% endif %}"
-               href="{% url 'notebook:paper_print' row.paper.pk %}">
+               href="{% url 'notebook:paper_print' row.paper.pk %}?from=traces">
           {% else %}
             <div class="trace-card{% if forloop.counter > 3 %} is-hidden-extra{% endif %}">
           {% endif %}
@@ -83,10 +83,10 @@
         {% for row in group.items %}
           {% if row.document %}
             <a class="trace-card trace-link{% if forloop.counter > 3 %} is-hidden-extra{% endif %}"
-               href="{% url 'notebook:document_view' row.document.pk %}">
+               href="{% url 'notebook:document_view' row.document.pk %}?from=traces">
           {% elif row.paper %}
             <a class="trace-card trace-link{% if forloop.counter > 3 %} is-hidden-extra{% endif %}"
-               href="{% url 'notebook:paper_print' row.paper.pk %}">
+               href="{% url 'notebook:paper_print' row.paper.pk %}?from=traces">
           {% else %}
             <div class="trace-card{% if forloop.counter > 3 %} is-hidden-extra{% endif %}">
           {% endif %}

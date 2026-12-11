@@ -4,7 +4,7 @@
 
 {% block header %}
 <header class="appbar">
-  <a class="appbar-action" href="{% url 'notebook:folder_detail' doc.folder.pk %}" aria-label="返回">
+  <a class="appbar-action" href="{% if request.GET.from == 'traces' %}{% url 'notebook:doc_traces' %}{% elif doc.folder %}{% url 'notebook:folder_detail' doc.folder.pk %}{% else %}{% url 'notebook:documents' %}{% endif %}" aria-label="返回">
     <svg class="ico"><use href="#i-back"/></svg>
   </a>
   <h2 class="appbar-title" style="font-size:16px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">{{ doc.title }}</h2>
