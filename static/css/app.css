@@ -1737,3 +1737,15 @@ select.input:invalid { color: #b6abc9; }
 .trace-empty { font-size: 11.5px; color: #a08fb8; margin: 0; line-height: 1.7; }
 
 .trace-search[hidden] { display: none; }
+
+/* 文档轨迹：按日期分组的记录卡 */
+.trace-card {
+  display: flex; align-items: center; gap: 10px;
+  background: var(--card); border-radius: var(--r-md);
+  padding: 11px 12px; margin-bottom: 8px;
+  box-shadow: var(--shadow-card);
+}
+.trace-link { color: inherit; }
+.trace-card.is-hidden-extra { display: none; }
+.date-group.is-expanded .trace-card.is-hidden-extra { display: flex; }
+.trace-card .trace-title { white-space: normal; }

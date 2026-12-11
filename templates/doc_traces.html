@@ -8,14 +8,12 @@
     <svg class="ico"><use href="#i-back"/></svg>
   </a>
   <h2 class="appbar-title">文档轨迹</h2>
-  <button class="appbar-action" type="button" id="trace-search-btn" aria-label="搜索">
-    <svg class="ico"><use href="#i-search"/></svg>
-  </button>
+  <span style="width:34px"></span>
 </header>
 {% endblock %}
 
 {% block content %}
-<form class="trace-search" method="get" id="trace-search" {% if not q %}hidden{% endif %}>
+<form class="trace-search" method="get">
   <input class="input" type="search" name="q" value="{{ q }}" placeholder="搜试卷名、科目或备注">
   <button class="btn btn-primary" type="submit">搜索</button>
 </form>
@@ -27,26 +25,43 @@
 
 <section class="panel">
   <h3 class="panel-title"><span class="dot-p"></span>试卷生成</h3>
-  {% if paper_rows %}
-    <div class="trace-list">
-      {% for row in paper_rows %}
-        {% if row.paper %}
-          <a class="trace-row" href="{% url 'notebook:paper_print' row.paper.pk %}">
-        {% else %}
-          <div class="trace-row">
+  {% if paper_groups %}
+    {% for group in paper_groups %}
+      <section class="date-group" data-group="p{{ forloop.counter }}">
+        <div class="date-head">
+          <span class="tri"></span>
+          {{ group.date }}
+          <span class="count">{{ group.items|length }} 条</span>
+        </div>
+
+        {% for row in group.items %}
+          {% if row.paper %}
+            <a class="trace-card trace-link{% if forloop.counter > 3 %} is-hidden-extra{% endif %}"
+               href="{% url 'notebook:paper_print' row.paper.pk %}">
+          {% else %}
+            <div class="trace-card{% if forloop.counter > 3 %} is-hidden-extra{% endif %}">
+          {% endif %}
+            <span class="trace-badge">卷</span>
+            <div class="trace-main">
+              <p class="trace-title">{{ row.title }}</p>
+              <p class="trace-meta">
+                {% if row.subject %}{{ row.subject }} · {% endif %}{{ row.detail }} ·
+                {{ row.created_at|date:"m-d H:i" }}
+              </p>
+            </div>
+            {% if row.paper %}<span class="go"><svg class="ico"><use href="#i-next"/></svg></span>{% endif %}
+          {% if row.paper %}</a>{% else %}</div>{% endif %}
+        {% endfor %}
+
+        {% if group.items|length > 3 %}
+          <button type="button" class="more-link" data-more-day data-more-label="更多记录"
+                  data-more-count="{{ group.items|length|add:'-3' }}">
+            <span class="more-ico"><svg class="ico"><use href="#i-down"/></svg></span>
+            更多记录（{{ group.items|length|add:"-3" }}）
+          </button>
         {% endif %}
-          <span class="trace-badge">卷</span>
-          <div class="trace-main">
-            <p class="trace-title">{{ row.title }}</p>
-            <p class="trace-meta">
-              {% if row.subject %}{{ row.subject }} · {% endif %}{{ row.detail }} ·
-              {{ row.created_at|date:"m-d H:i" }}
-            </p>
-          </div>
-          {% if row.paper %}<span class="go"><svg class="ico"><use href="#i-next"/></svg></span>{% endif %}
-        {% if row.paper %}</a>{% else %}</div>{% endif %}
-      {% endfor %}
-    </div>
+      </section>
+    {% endfor %}
   {% else %}
     <p class="trace-empty">
       {% if q %}没搜到名字里带「{{ q }}」的试卷{% else %}还没有生成过试卷，去错题本勾几道题组一份{% endif %}
@@ -56,28 +71,46 @@
 
 <section class="panel">
   <h3 class="panel-title"><span class="dot-p"></span>文件下载</h3>
-  {% if download_rows %}
-    <div class="trace-list">
-      {% for row in download_rows %}
-        {% if row.document %}
-          <a class="trace-row" href="{% url 'notebook:document_view' row.document.pk %}">
-        {% elif row.paper %}
-          <a class="trace-row" href="{% url 'notebook:paper_print' row.paper.pk %}">
-        {% else %}
-          <div class="trace-row">
+  {% if download_groups %}
+    {% for group in download_groups %}
+      <section class="date-group" data-group="d{{ forloop.counter }}">
+        <div class="date-head">
+          <span class="tri"></span>
+          {{ group.date }}
+          <span class="count">{{ group.items|length }} 条</span>
+        </div>
+
+        {% for row in group.items %}
+          {% if row.document %}
+            <a class="trace-card trace-link{% if forloop.counter > 3 %} is-hidden-extra{% endif %}"
+               href="{% url 'notebook:document_view' row.document.pk %}">
+          {% elif row.paper %}
+            <a class="trace-card trace-link{% if forloop.counter > 3 %} is-hidden-extra{% endif %}"
+               href="{% url 'notebook:paper_print' row.paper.pk %}">
+          {% else %}
+            <div class="trace-card{% if forloop.counter > 3 %} is-hidden-extra{% endif %}">
+          {% endif %}
+            <span class="trace-badge">{{ row.fmt|upper|default:"文件" }}</span>
+            <div class="trace-main">
+              <p class="trace-title">{{ row.title }}</p>
+              <p class="trace-meta">
+                {% if row.subject %}{{ row.subject }} · {% endif %}{% if row.size_text %}{{ row.size_text }} · {% endif %}{{ row.detail }} ·
+                {{ row.created_at|date:"m-d H:i" }}
+              </p>
+            </div>
+            {% if row.document or row.paper %}<span class="go"><svg class="ico"><use href="#i-next"/></svg></span>{% endif %}
+          {% if row.document or row.paper %}</a>{% else %}</div>{% endif %}
+        {% endfor %}
+
+        {% if group.items|length > 3 %}
+          <button type="button" class="more-link" data-more-day data-more-label="更多记录"
+                  data-more-count="{{ group.items|length|add:'-3' }}">
+            <span class="more-ico"><svg class="ico"><use href="#i-down"/></svg></span>
+            更多记录（{{ group.items|length|add:"-3" }}）
+          </button>
         {% endif %}
-          <span class="trace-badge">{{ row.fmt|upper|default:"文件" }}</span>
-          <div class="trace-main">
-            <p class="trace-title">{{ row.title }}</p>
-            <p class="trace-meta">
-              {% if row.subject %}{{ row.subject }} · {% endif %}{% if row.size_text %}{{ row.size_text }} · {% endif %}{{ row.detail }} ·
-              {{ row.created_at|date:"m-d H:i" }}
-            </p>
-          </div>
-          {% if row.document or row.paper %}<span class="go"><svg class="ico"><use href="#i-next"/></svg></span>{% endif %}
-        {% if row.document or row.paper %}</a>{% else %}</div>{% endif %}
-      {% endfor %}
-    </div>
+      </section>
+    {% endfor %}
   {% else %}
     <p class="trace-empty">
       {% if q %}没搜到名字里带「{{ q }}」的文件{% else %}还没有下载记录，导出的卷子和下载的文件都会记在这里{% endif %}

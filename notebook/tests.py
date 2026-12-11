@@ -677,7 +677,13 @@ class DocTracePageTests(BaseSetUp):
             with self.subTest(text=text):
                 self.assertIn(text, html)
         self.assertNotContains(resp, 'class="tabbar"')
-        self.assertIn('id="trace-search-btn"', html)
+        # 右上角不再有放大镜，搜索框常驻
+        self.assertNotIn("trace-search-btn", html)
+        self.assertNotIn("#i-search", html)
+        self.assertIn('class="trace-search"', html)
+        # 按日期节点分组
+        self.assertIn('class="date-group"', html)
+        self.assertIn('class="date-head"', html)
 
         hit = self.client.get(reverse("notebook:doc_traces"), {"q": paper.title})
         self.assertIn(paper.title, hit.content.decode())
@@ -685,6 +691,21 @@ class DocTracePageTests(BaseSetUp):
         miss_html = miss.content.decode()
         self.assertIn("没搜到", miss_html)
         self.assertNotIn(paper.title, miss_html)
+
+    def test_trace_day_shows_three_then_more(self):
+        """同一天最多先摆 3 条，其余折进「更多记录」。"""
+        self.login()
+        for i in range(4):
+            DocTrace.objects.create(
+                owner=self.user, kind="paper", title=f"第 {i + 1} 套测试卷", detail="3 道错题"
+            )
+        html = self.client.get(reverse("notebook:doc_traces")).content.decode()
+        self.assertEqual(html.count("is-hidden-extra"), 1)
+        self.assertIn("更多记录（1）", html)
+        self.assertIn('data-more-label="更多记录"', html)
+        # 不设删除按钮
+        self.assertNotIn("删除这条记录", html)
+        self.assertNotIn("mistake_delete", html)
 
     def test_trace_page_is_private(self):
         self.login()

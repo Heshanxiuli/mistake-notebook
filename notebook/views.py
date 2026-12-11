@@ -1048,7 +1048,7 @@ def mine(request):
 
 @login_required
 def doc_traces(request):
-    """文档轨迹：试卷生成 / 文件下载两类记录，右上角可搜索。"""
+    """文档轨迹：试卷生成 / 文件下载两类记录，按日期成组，右上角可搜索。"""
     q = request.GET.get("q", "").strip()
     traces = DocTrace.objects.filter(owner=request.user).select_related(
         "paper", "document", "document__folder"
@@ -1057,6 +1057,16 @@ def doc_traces(request):
         traces = traces.filter(
             Q(title__icontains=q) | Q(subject__icontains=q) | Q(detail__icontains=q)
         )
+
+    def by_date(rows):
+        groups = []
+        for row in rows:
+            day = timezone.localtime(row.created_at).strftime("%Y-%m-%d")
+            if not groups or groups[-1]["date"] != day:
+                groups.append({"date": day, "items": []})
+            groups[-1]["items"].append(row)
+        return groups
+
     paper_rows = list(traces.filter(kind="paper")[:100])
     download_rows = list(traces.filter(kind="download")[:100])
     return render(
@@ -1065,8 +1075,8 @@ def doc_traces(request):
         {
             "active_tab": "mine",
             "q": q,
-            "paper_rows": paper_rows,
-            "download_rows": download_rows,
+            "paper_groups": by_date(paper_rows),
+            "download_groups": by_date(download_rows),
             "paper_total": traces.filter(kind="paper").count(),
             "download_total": traces.filter(kind="download").count(),
         },

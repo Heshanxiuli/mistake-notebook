@@ -173,9 +173,10 @@
     if (!group) return;
     var open = group.classList.toggle("is-expanded");
     var count = more.getAttribute("data-more-count") || "";
+    var label = more.getAttribute("data-more-label") || "更多错题";
     more.innerHTML =
       '<span class="more-ico"><svg class="ico"><use href="#i-down"/></svg></span>' +
-      (open ? "收起" : "更多错题（" + count + "）");
+      (open ? "收起" : label + "（" + count + "）");
   });
 
   // ---------------------------------------------------------------- 随堂练习：参考答案折叠
@@ -622,19 +623,5 @@
     img.src = url;
     img.alt = "截图预览";
     box.hidden = false;
-  });
-})();
-
-// 文档轨迹：右上角搜索按钮展开/收起搜索框
-(function () {
-  var btn = document.getElementById("trace-search-btn");
-  var form = document.getElementById("trace-search");
-  if (!btn || !form) return;
-  btn.addEventListener("click", function () {
-    form.hidden = !form.hidden;
-    if (!form.hidden) {
-      var input = form.querySelector('input[name="q"]');
-      if (input) input.focus();
-    }
   });
 })();
