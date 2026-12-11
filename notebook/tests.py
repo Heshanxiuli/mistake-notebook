@@ -728,6 +728,20 @@ class PrintPreviewTests(BaseSetUp):
         self.assertEqual(resp["Content-Type"], "image/jpeg")
         self.assertGreater(len(resp.content), 1000)
 
+    def test_pdf_every_page_has_content(self):
+        """两页 PDF 的每一页都要渲染出东西（PDFium 并发渲染曾经会返回空白页）。"""
+        doc = self._make_doc("pdf")
+        page = self.client.get(reverse("notebook:document_view", args=[doc.pk]))
+        self.assertEqual(len(page.context["page_numbers"]), 2)
+        bodies = []
+        for n in (1, 2):
+            resp = self.client.get(reverse("notebook:document_page", args=[doc.pk, n]))
+            self.assertEqual(resp.status_code, 200)
+            bodies.append(resp.content)
+            again = self.client.get(reverse("notebook:document_page", args=[doc.pk, n]))
+            self.assertEqual(resp.content, again.content)
+        self.assertNotEqual(bodies[0], bodies[1])
+
     def test_document_inline_is_not_attachment(self):
         doc = self._make_doc("word")
         inline = self.client.get(reverse("notebook:document_inline", args=[doc.pk]))

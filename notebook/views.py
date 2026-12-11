@@ -9,8 +9,10 @@
     打印预览    套卷命名、题型排序、格式选择、导出到文档
 """
 
+import os
+import threading
 from datetime import timedelta
-from functools import wraps
+from functools import lru_cache, wraps
 from io import BytesIO
 from urllib.parse import quote
 
@@ -811,13 +813,40 @@ def document_view(request, pk):
     )
 
 
+_PDF_LOCK = threading.Lock()
+
+
+def _pdf_doc(path):
+    """打开 PDF。PDFium 不是线程安全的，所有调用都要在 _PDF_LOCK 里。"""
+    import pypdfium2 as pdfium
+
+    return pdfium.PdfDocument(path)
+
+
+@lru_cache(maxsize=64)
+def _pdf_page_bytes(path, stamp, index):
+    """渲染某一页并缓存（stamp 是文件 mtime，文件变了缓存自然失效）。"""
+    with _PDF_LOCK:
+        pdf = _pdf_doc(path)
+        try:
+            bitmap = pdf[index].render(scale=2)
+            image = bitmap.to_pil().convert("RGB")
+        finally:
+            pdf.close()
+        buffer = BytesIO()
+        image.save(buffer, "JPEG", quality=88)
+    return buffer.getvalue()
+
+
 def _pdf_page_count(doc):
     """PDF 页数，读不出来就当 1 页。"""
     try:
-        import pypdfium2 as pdfium
-
-        pdf = pdfium.PdfDocument(doc.file.path)
-        return max(1, len(pdf))
+        with _PDF_LOCK:
+            pdf = _pdf_doc(doc.file.path)
+            try:
+                return max(1, len(pdf))
+            finally:
+                pdf.close()
     except Exception:
         return 1
 
@@ -829,17 +858,17 @@ def document_page(request, pk, page):
     if doc.fmt != "pdf":
         raise Http404("只有 PDF 支持逐页预览")
     try:
-        import pypdfium2 as pdfium
-
-        pdf = pdfium.PdfDocument(doc.file.path)
+        path = doc.file.path
+        stamp = int(os.path.getmtime(path))
     except Exception:
         raise Http404("PDF 打不开")
-    index = max(0, min(int(page) - 1, len(pdf) - 1))
-    bitmap = pdf[index].render(scale=2)
-    image = bitmap.to_pil().convert("RGB")
-    buffer = BytesIO()
-    image.save(buffer, "JPEG", quality=88)
-    response = HttpResponse(buffer.getvalue(), content_type="image/jpeg")
+    total = _pdf_page_count(doc)
+    index = max(0, min(int(page) - 1, total - 1))
+    try:
+        data = _pdf_page_bytes(path, stamp, index)
+    except Exception:
+        raise Http404("PDF 打不开")
+    response = HttpResponse(data, content_type="image/jpeg")
     response["Cache-Control"] = "private, max-age=600"
     return response
 
