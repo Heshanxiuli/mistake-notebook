@@ -958,6 +958,30 @@ class PrintPreviewTests(BaseSetUp):
         self.assertFalse(Document.objects.filter(pk=doc.pk).exists())
         self.assertEqual(resp.redirect_chain[-1][0], reverse("notebook:folder_detail", args=[folder_pk]))
 
+    def test_rename_paper_syncs_trace_title(self):
+        self.client.post(reverse("notebook:paper_create"), {"ids": [self.easy.pk]})
+        new_paper = Paper.objects.exclude(pk=self.paper.pk).get()
+        self.client.post(
+            reverse("notebook:paper_rename", args=[new_paper.pk]), {"name": "期末冲刺卷"}
+        )
+        trace = DocTrace.objects.get(kind="paper")
+        self.assertEqual(trace.title, "期末冲刺卷")
+        html = self.client.get(reverse("notebook:doc_traces")).content.decode()
+        self.assertIn("期末冲刺卷", html)
+
+    def test_rename_document_syncs_trace_title(self):
+        self.client.post(
+            reverse("notebook:paper_download", args=[self.paper.pk]), {"format": "word"}
+        )
+        doc = Document.objects.get()
+        self.client.post(
+            reverse("notebook:document_rename", args=[doc.pk]), {"name": "期末冲刺卷.docx"}
+        )
+        trace = DocTrace.objects.get(kind="download")
+        self.assertEqual(trace.title, "期末冲刺卷.docx")
+        html = self.client.get(reverse("notebook:doc_traces")).content.decode()
+        self.assertIn("期末冲刺卷.docx", html)
+
     def test_paper_delete_returns_to_folder(self):
         folder = Folder.objects.create(owner=self.user, name="默认文件夹", is_default=True)
         resp = self.client.post(

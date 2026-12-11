@@ -660,6 +660,13 @@ def paper_create(request):
     return redirect("notebook:paper_print", pk=paper.pk)
 
 
+def _rename_paper(paper, name):
+    """改试卷名，并让「文档轨迹」里的试卷记录跟着改。"""
+    paper.title = name
+    paper.save(update_fields=["title"])
+    DocTrace.objects.filter(owner=paper.owner, paper=paper, kind="paper").update(title=name)
+
+
 @login_required
 def paper_print(request, pk):
     """打印预览：套卷命名、题型排序、格式·下载、分享到第三方。"""
@@ -669,8 +676,7 @@ def paper_print(request, pk):
     if request.method == "POST":
         title = request.POST.get("title", "").strip()[:60]
         if title:
-            paper.title = title
-            paper.save(update_fields=["title"])
+            _rename_paper(paper, title)
             messages.success(request, "试卷名称已更新")
         return redirect("notebook:paper_print", pk=paper.pk)
 
@@ -999,8 +1005,7 @@ def paper_rename(request, pk):
     name = (request.POST.get("name") or "").strip()[:60]
     if not name:
         return JsonResponse({"ok": False, "error": "试卷名字不能为空"}, status=400)
-    paper.title = name
-    paper.save(update_fields=["title"])
+    _rename_paper(paper, name)
     return JsonResponse({"ok": True, "name": paper.title})
 
 
@@ -1014,6 +1019,8 @@ def document_rename(request, pk):
         return JsonResponse({"ok": False, "error": "文档名字不能为空"}, status=400)
     doc.title = name
     doc.save(update_fields=["title"])
+    # 轨迹里这条文件的记录跟着改名
+    DocTrace.objects.filter(owner=doc.owner, document=doc).update(title=name)
     return JsonResponse({"ok": True, "name": doc.title})
 
 
