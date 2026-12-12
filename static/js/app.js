@@ -253,11 +253,16 @@
   // 左侧的「按题型 / 按知识点 / 加入顺序 / 加入顺序 / 由易到难」原来都是整页跳转，
   // 一跳转面板状态就没了，看着像闪退。这里改成局部刷新：只换面板内容和右侧题目。
   var syncing = false;
-  function syncSort(url) {
+  function syncSort(url, bust) {
     if (!drawer || syncing) return;
     syncing = true;
     drawer.classList.add("is-loading");
-    fetch(url, { headers: { "X-Requested-With": "fetch" } })
+    drawer.classList.toggle("is-open", true);
+    drawer.setAttribute("aria-hidden", "false");
+    // 刚存完版式再拉同一个地址，别让浏览器拿缓存里的旧顺序糊弄人
+    var target = url;
+    if (bust) target += (url.indexOf("?") < 0 ? "?" : "&") + "_=" + Date.now();
+    fetch(target, { headers: { "X-Requested-With": "fetch" }, cache: "no-store" })
       .then(function (r) { return r.text(); })
       .then(function (html) {
         var doc = new DOMParser().parseFromString(html, "text/html");
@@ -291,6 +296,12 @@
             var to = document.querySelector('#download-form input[name="' + name + '"]');
             if (from && to) to.value = from.value;
           });
+        }
+
+        // 面板的分组方式跟着一起更新，后面拖完保存才不会存错组
+        var newDrawer = doc.querySelector("#sort-drawer");
+        if (newDrawer && newDrawer.getAttribute("data-mode")) {
+          drawer.setAttribute("data-mode", newDrawer.getAttribute("data-mode"));
         }
 
         if (window.history && history.replaceState) {
@@ -337,12 +348,25 @@
 
   /* 分组名双击改名；分组 / 题号长按拖动排序 */
   var layoutUrl = drawer ? drawer.getAttribute("data-layout-url") : "";
-  var layoutMode = drawer ? drawer.getAttribute("data-mode") : "order";
   var longPressMs = 320;
   var lastDragEnd = 0;
   var dragState = null;
 
-  function csrfCookie() {
+  // 面板里切「按题型 / 按知识点」是局部刷新，data-mode 不会跟着变，
+  // 所以每次保存都按地址栏里当前的 group 现算，免得存到别的分组方式上。
+  function currentMode() {
+    var m = null;
+    try {
+      m = new URLSearchParams(window.location.search).get("group");
+    } catch (err) {
+      m = null;
+    }
+    return m || (drawer && drawer.getAttribute("data-mode")) || "order";
+  }
+
+  function csrfToken() {
+    var input = document.querySelector('input[name="csrfmiddlewaretoken"]');
+    if (input && input.value) return input.value;
     var m = document.cookie.match(/(?:^|;\s*)csrftoken=([^;]+)/);
     return m ? decodeURIComponent(m[1]) : "";
   }
@@ -374,16 +398,16 @@
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "X-CSRFToken": csrfCookie(),
+        "X-CSRFToken": csrfToken(),
         "X-Requested-With": "fetch"
       },
-      body: JSON.stringify({ mode: layoutMode, groups: groups })
+      body: JSON.stringify({ mode: currentMode(), groups: groups })
     })
       .then(function (r) { return r.json(); })
       .then(function (data) {
         if (!data.ok) throw new Error("保存失败");
         // 让服务端重新编号：面板题号、右侧题目顺序、分组标签一起刷新
-        syncSort(location.pathname + location.search);
+        syncSort(location.pathname + location.search, true);
       })
       .catch(function () { window.alert("新的排序没保存上，稍后再试一次"); });
   }
