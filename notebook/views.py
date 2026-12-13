@@ -1154,6 +1154,12 @@ def paper_exported(request, pk, doc_id):
     else:
         docs_url = reverse("notebook:documents")
 
+    # 「继续打印」回的是错题本里的错题打印页，接着挑错题组下一卷
+    if paper.subject_id:
+        more_url = reverse("notebook:subject_detail", args=[paper.subject_id])
+    else:
+        more_url = reverse("notebook:notebook")
+
     return render(
         request,
         "paper_exported.html",
@@ -1162,6 +1168,7 @@ def paper_exported(request, pk, doc_id):
             "paper": paper,
             "doc": doc,
             "preview_url": preview_url,
+            "more_url": more_url,
             "docs_url": docs_url,
             "folder_name": doc.folder.name if doc.folder else "默认文件夹",
         },

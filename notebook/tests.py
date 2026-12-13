@@ -1267,15 +1267,18 @@ class PrintPreviewTests(BaseSetUp):
         self.assertContains(page, doc.title)
         self.assertContains(page, "查看文档")
         self.assertContains(page, "继续打印")
-        # 回到预览时分组方式、排序都还在，而且回来那页不再顶着导出提示
+        # 「继续打印」回到错题本里的错题打印页（这张卷子的科目），不是回预览
         self.assertContains(
             page,
-            f'<a class="btn btn-primary" href="{reverse("notebook:paper_print", args=[self.paper.pk])}?group=type&amp;sort=easy">继续打印</a>',
+            f'<a class="btn btn-primary" href="{reverse("notebook:subject_detail", args=[self.paper.subject_id])}">继续打印</a>',
             html=False,
         )
         self.assertContains(
-            page, f'href="{reverse("notebook:folder_detail", args=[doc.folder.pk])}"', html=False
+            page,
+            f'<a class="back" href="{reverse("notebook:paper_print", args=[self.paper.pk])}?group=type&amp;sort=easy" aria-label="回打印预览">',
+            html=False,
         )
+        self.assertContains(page, f'href="{reverse("notebook:folder_detail", args=[doc.folder.pk])}"', html=False)
 
         preview = self.client.get(
             reverse("notebook:paper_print", args=[self.paper.pk]),
