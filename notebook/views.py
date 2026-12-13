@@ -953,6 +953,46 @@ def paper_layout(request, pk):
 
 
 @login_required
+@require_POST
+def paper_group_add(request, pk):
+    """打印预览左侧的「添加分组」：往这张卷子的版式里加一个空分组。
+
+    以前这个按钮走的是 tag_add，只建了个全局标签，一张卷子里没有哪道题挂它，
+    分组列表自然什么都看不到。
+    """
+    paper = get_object_or_404(Paper, pk=pk, owner=request.user)
+    mode = request.GET.get("group", "order")
+    if mode not in ("order", "type", "tag"):
+        mode = "order"
+    sort = request.GET.get("sort", "added")
+    if sort not in ("added", "easy"):
+        sort = "added"
+
+    back = reverse("notebook:paper_print", args=[paper.pk])
+    qs = request.META.get("QUERY_STRING", "")
+    where = f"{back}?{qs}" if qs else back
+
+    name = request.POST.get("name", "").strip()[:20]
+    if not name:
+        messages.error(request, "先给分组起个名字")
+        return redirect(where)
+
+    layout = [
+        {"name": bucket["name"], "ids": [item.id for item in bucket["items"]]}
+        for bucket in _paper_groups(paper, mode, sort)
+    ]
+    if any(group["name"] == name for group in layout):
+        messages.info(request, f"「{name}」这个分组已经有了")
+        return redirect(where)
+
+    layout.append({"name": name, "ids": []})
+    paper.group_layout = {"mode": mode, "groups": layout}
+    paper.save(update_fields=["group_layout"])
+    messages.success(request, f"已添加分组「{name}」，长按题号可以拖进去")
+    return redirect(where)
+
+
+@login_required
 def paper_print(request, pk):
     """打印预览：套卷命名、题型排序、格式·下载、分享到第三方。"""
     paper = get_object_or_404(

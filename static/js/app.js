@@ -476,6 +476,8 @@
     if (!group) return;
     var box = group.querySelector(".num-chips");
     if (!box) return;
+    var hint = box.querySelector(".chips-hint");
+    if (hint) hint.remove();
     var siblings = Array.prototype.slice
       .call(box.querySelectorAll(".num-chip"))
       .filter(function (c) { return c !== chip; });
@@ -497,6 +499,22 @@
     else moveChip(dragState.el, ev.clientX, ev.clientY);
   }
 
+  function refreshHints() {
+    if (!drawer) return;
+    Array.prototype.forEach.call(drawer.querySelectorAll(".num-chips"), function (box) {
+      var hasChip = !!box.querySelector(".num-chip");
+      var hint = box.querySelector(".chips-hint");
+      if (!hasChip && !hint) {
+        var span = document.createElement("span");
+        span.className = "chips-hint";
+        span.textContent = "把题号拖到这里";
+        box.appendChild(span);
+      } else if (hasChip && hint) {
+        hint.remove();
+      }
+    });
+  }
+
   function onDragEnd() {
     if (!dragState) return;
     var el = dragState.el;
@@ -508,6 +526,7 @@
     document.removeEventListener("pointercancel", onDragEnd, true);
     dragState = null;
     lastDragEnd = Date.now();
+    refreshHints();
     if (layoutSignature(readGroups()) !== before) saveLayout();
   }
 

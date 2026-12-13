@@ -122,6 +122,8 @@
           {% for item in bucket.items %}
             <a class="num-chip" href="#q-{{ item.no }}" data-jump="{{ item.no }}"
                data-id="{{ item.pk }}" title="长按拖动换组">{{ item.no }}</a>
+          {% empty %}
+            <span class="chips-hint">把题号拖到这里</span>
           {% endfor %}
         </div>
       </div>
@@ -131,7 +133,8 @@
   </div>
   <p class="drawer-hint small muted">双击分组名能改名；长按分组名或题号，可以拖着调顺序</p>
 
-  <form class="drawer-add" method="post" action="{% url 'notebook:tag_add' %}">
+  <form class="drawer-add" method="post"
+        action="{% url 'notebook:paper_group_add' paper.pk %}?group={{ group }}&amp;sort={{ sort }}{{ extra_qs }}">
     {% csrf_token %}
     <input class="input" type="text" name="name" maxlength="20" placeholder="新分组 / 知识点名">
     <button class="btn btn-sm" type="submit">添加分组</button>

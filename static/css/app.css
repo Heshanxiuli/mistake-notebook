@@ -1402,6 +1402,12 @@ details.menu-card[open] > summary .go .ico { transform: rotate(180deg); }
   cursor: grab; touch-action: none;
 }
 .num-chips { display: flex; flex-wrap: wrap; gap: 7px; min-height: 30px; }
+/* 空分组留一块虚线位，让人知道题号能拖进来 */
+.chips-hint {
+  flex: 1 0 100%; display: grid; place-items: center;
+  min-height: 30px; border: 1px dashed #e8dffa; border-radius: 10px;
+  background: #fcfaff; font-size: 11px; color: #b9aad3;
+}
 .num-chip {
   width: 30px; height: 30px; border-radius: 9px;
   display: grid; place-items: center;

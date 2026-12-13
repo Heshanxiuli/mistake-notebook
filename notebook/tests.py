@@ -1137,6 +1137,69 @@ class PrintPreviewTests(BaseSetUp):
         )
         self.assertIn(anon.status_code, (302, 403))
 
+    def test_add_group_shows_in_panel_and_preview(self):
+        add_url = reverse("notebook:paper_group_add", args=[self.paper.pk])
+        resp = self.client.post(
+            f"{add_url}?group=type&sort=added", {"name": "自己加的一组"}
+        )
+        self.assertEqual(resp.status_code, 302)
+        self.assertEqual(
+            resp["Location"],
+            f"{reverse('notebook:paper_print', args=[self.paper.pk])}?group=type&sort=added",
+        )
+        self.paper.refresh_from_db()
+        self.assertEqual(self.paper.group_layout["mode"], "type")
+        names = [g["name"] for g in self.paper.group_layout["groups"]]
+        self.assertIn("自己加的一组", names)
+
+        page = self.client.get(
+            reverse("notebook:paper_print", args=[self.paper.pk]),
+            {"group": "type", "sort": "added"},
+        )
+        html = page.content.decode()
+        self.assertIn("自己加的一组", html)
+        # 面板里有一条空分组，预览标签也标它 0 道
+        self.assertIn("自己加的一组 · 0", html)
+        self.assertEqual(html.count('class="sort-group"'), 3)
+
+    def test_add_group_keeps_previous_layout_and_blocks_duplicate(self):
+        self.client.post(
+            reverse("notebook:paper_layout", args=[self.paper.pk]),
+            json.dumps(
+                {"mode": "type", "groups": [{"name": "老组", "ids": [self.easy.pk]}]}
+            ),
+            content_type="application/json",
+        )
+        add_url = reverse("notebook:paper_group_add", args=[self.paper.pk])
+        self.client.post(f"{add_url}?group=type&sort=added", {"name": "新组"})
+        self.paper.refresh_from_db()
+        groups = self.paper.group_layout["groups"]
+        self.assertEqual(groups[0]["name"], "老组")
+        self.assertEqual(groups[0]["ids"], [self.easy.pk])
+        self.assertEqual(groups[-1], {"name": "新组", "ids": []})
+
+        before = json.dumps(self.paper.group_layout, sort_keys=True)
+        again = self.client.post(
+            f"{add_url}?group=type&sort=added", {"name": "新组"}, follow=True
+        )
+        self.assertContains(again, "已经有了")
+        self.paper.refresh_from_db()
+        self.assertEqual(json.dumps(self.paper.group_layout, sort_keys=True), before)
+
+        blank = self.client.post(f"{add_url}?group=type&sort=added", {"name": "   "})
+        self.assertEqual(blank.status_code, 302)
+        self.paper.refresh_from_db()
+        self.assertEqual(json.dumps(self.paper.group_layout, sort_keys=True), before)
+
+    def test_add_group_requires_login_and_post(self):
+        add_url = reverse("notebook:paper_group_add", args=[self.paper.pk])
+        self.assertEqual(self.client.get(add_url).status_code, 405)
+        self.client.logout()
+        anon = self.client.post(f"{add_url}?group=type", {"name": "谁都能加"})
+        self.assertIn(anon.status_code, (302, 403))
+        self.paper.refresh_from_db()
+        self.assertEqual(self.paper.group_layout, {})
+
     def test_folder_paper_link_carries_back_to_folder(self):
         self.client.get(reverse("notebook:documents"))
         folder = Folder.objects.get(owner=self.user, is_paper=True)
