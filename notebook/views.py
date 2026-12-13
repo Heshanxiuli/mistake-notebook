@@ -1020,10 +1020,6 @@ def paper_print(request, pk):
         item.no = index
 
     default_folder(request.user)
-    doc_id = request.GET.get("doc")
-    just_exported = None
-    if doc_id and doc_id.isdigit():
-        just_exported = Document.objects.filter(pk=int(doc_id), owner=request.user).first()
 
     back_from, back_folder = _back_source(request.user, request.GET)
     if back_from == "traces":
@@ -1046,7 +1042,6 @@ def paper_print(request, pk):
             "today": timezone.localtime(),
             "fmt": request.GET.get("format", "word"),
             "folders": request.user.folders.order_by("-is_default", "id"),
-            "just_exported": just_exported,
             "back_from": back_from,
             "back_folder": back_folder,
             "back_url": back_url,
@@ -1123,7 +1118,54 @@ def paper_download(request, pk):
     )
     messages.success(request, f"已导出到「{folder.name}」：{filename}")
     back = _back_query(request.user, request.POST)
-    return redirect(f"{reverse('notebook:paper_print', args=[paper.pk])}?doc={doc.pk}{back}")
+    mode = request.POST.get("group", "order")
+    if mode not in ("order", "type", "tag"):
+        mode = "order"
+    order = request.POST.get("sort", "added")
+    if order not in ("added", "easy"):
+        order = "added"
+    # 导出成功后先去那个小页面看一眼结果，别把提示条压在题目上面
+    done = reverse("notebook:paper_exported", args=[paper.pk, doc.pk])
+    return redirect(f"{done}?group={mode}&sort={order}{back}")
+
+
+@login_required
+def paper_exported(request, pk, doc_id):
+    """「格式·下载」成功后的那一小页：只看导出结果，再看题目。"""
+    paper = get_object_or_404(
+        Paper.objects.select_related("subject"), pk=pk, owner=request.user
+    )
+    doc = get_object_or_404(Document, pk=doc_id, owner=request.user, paper=paper)
+
+    group = request.GET.get("group", "order")
+    if group not in ("order", "type", "tag"):
+        group = "order"
+    sort = request.GET.get("sort", "added")
+    if sort not in ("added", "easy"):
+        sort = "added"
+    back = _back_query(request.user, request.GET)
+
+    preview_url = f"{reverse('notebook:paper_print', args=[paper.pk])}?group={group}&sort={sort}"
+    if back:
+        preview_url += back
+
+    if doc.folder_id:
+        docs_url = reverse("notebook:folder_detail", args=[doc.folder_id])
+    else:
+        docs_url = reverse("notebook:documents")
+
+    return render(
+        request,
+        "paper_exported.html",
+        {
+            "active_tab": "documents",
+            "paper": paper,
+            "doc": doc,
+            "preview_url": preview_url,
+            "docs_url": docs_url,
+            "folder_name": doc.folder.name if doc.folder else "默认文件夹",
+        },
+    )
 
 
 @login_required

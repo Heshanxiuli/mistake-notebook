@@ -86,6 +86,11 @@ urlpatterns = [
         views.paper_group_add,
         name="paper_group_add",
     ),
+    path(
+        "papers/<int:pk>/exported/<int:doc_id>/",
+        views.paper_exported,
+        name="paper_exported",
+    ),
     # 我的
     path("mine/", views.mine, name="mine"),
     path("mine/edit/", views.profile_edit, name="profile_edit"),

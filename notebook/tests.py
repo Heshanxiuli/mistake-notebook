@@ -1250,6 +1250,70 @@ class PrintPreviewTests(BaseSetUp):
         )
         self.assertIn(f"&{back}", downloaded["Location"])
 
+    def test_download_lands_on_small_success_page(self):
+        download = self.client.post(
+            reverse("notebook:paper_download", args=[self.paper.pk]),
+            {"format": "pdf", "group": "type", "sort": "easy"},
+        )
+        doc = Document.objects.get()
+        done = reverse("notebook:paper_exported", args=[self.paper.pk, doc.pk])
+        self.assertEqual(
+            download["Location"], f"{done}?group=type&sort=easy"
+        )
+
+        page = self.client.get(download["Location"])
+        self.assertEqual(page.status_code, 200)
+        self.assertContains(page, "已导出到「默认文件夹」")
+        self.assertContains(page, doc.title)
+        self.assertContains(page, "查看文档")
+        self.assertContains(page, "继续打印")
+        # 回到预览时分组方式、排序都还在，而且回来那页不再顶着导出提示
+        self.assertContains(
+            page,
+            f'<a class="btn btn-primary" href="{reverse("notebook:paper_print", args=[self.paper.pk])}?group=type&amp;sort=easy">继续打印</a>',
+            html=False,
+        )
+        self.assertContains(
+            page, f'href="{reverse("notebook:folder_detail", args=[doc.folder.pk])}"', html=False
+        )
+
+        preview = self.client.get(
+            reverse("notebook:paper_print", args=[self.paper.pk]),
+            {"group": "type", "sort": "easy"},
+        ).content.decode()
+        self.assertNotIn("已导出到", preview)
+        self.assertNotIn("result-bar", preview)
+
+    def test_success_page_keeps_source_folder_and_blocks_others(self):
+        folder = Folder.objects.create(owner=self.user, name="期末复习")
+        self.client.post(
+            reverse("notebook:paper_download", args=[self.paper.pk]),
+            {"format": "pdf", "folder": str(folder.pk), "from": "folder", "back": folder.pk},
+        )
+        doc = Document.objects.get()
+        done = reverse("notebook:paper_exported", args=[self.paper.pk, doc.pk])
+        page = self.client.get(f"{done}?group=tag&sort=added&from=folder&back={folder.pk}")
+        self.assertContains(page, "已导出到「期末复习」")
+        self.assertContains(
+            page,
+            f'{reverse("notebook:paper_print", args=[self.paper.pk])}?group=tag&amp;sort=added&amp;from=folder&amp;back={folder.pk}',
+            html=False,
+        )
+
+        other = User.objects.create_user(username="other2", password="pass12345678")
+        foreign = Document.objects.create(
+            owner=other, title="别人的卷子.pdf", fmt="pdf", file="documents/x.pdf"
+        )
+        self.assertEqual(
+            self.client.get(
+                reverse("notebook:paper_exported", args=[self.paper.pk, foreign.pk])
+            ).status_code,
+            404,
+        )
+        self.client.logout()
+        anon = self.client.get(done)
+        self.assertIn(anon.status_code, (302, 403))
+
     def test_download_word_saves_into_default_folder(self):
         resp = self.client.post(
             reverse("notebook:paper_download", args=[self.paper.pk]),

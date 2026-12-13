@@ -27,20 +27,6 @@
          placeholder="如：2026-12-09_第一套" aria-label="试卷名称">
 </form>
 
-{% if just_exported %}
-  <div class="result-bar" id="export-result">
-    <span class="result-ico"><svg class="ico"><use href="#i-check"/></svg></span>
-    <span class="result-text">
-      已导出到「{{ just_exported.folder.name|default:"默认文件夹" }}」<br>
-      <span class="small muted">{{ just_exported.title }} · {{ just_exported.size_text }}</span>
-    </span>
-    <span class="result-actions">
-      <a class="btn btn-sm" href="{{ back_url }}">查看文档</a>
-      <a class="btn btn-sm btn-primary" href="{% if paper.subject_id %}{% url 'notebook:subject_detail' paper.subject_id %}{% else %}{% url 'notebook:notebook' %}{% endif %}">继续打印</a>
-    </span>
-  </div>
-{% endif %}
-
 {% if group != 'order' %}
   <div class="sheet-groups">
     {% for bucket in groups %}

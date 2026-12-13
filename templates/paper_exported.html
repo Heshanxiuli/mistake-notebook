@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block bodyclass %}no-tabbar{% endblock %}
+{% block title %}导出成功 · {{ paper.title }}{% endblock %}
+
+{% block header %}
+<header class="appbar center">
+  <a class="back" href="{{ preview_url }}" aria-label="回打印预览">
+    <svg class="ico"><use href="#i-back"/></svg>
+  </a>
+  <h2 class="appbar-title">导出成功</h2>
+  <span style="width:34px"></span>
+</header>
+{% endblock %}
+
+{% block content %}
+<div class="panel export-done">
+  <span class="done-mark"><svg class="ico"><use href="#i-check"/></svg></span>
+  <h2 class="done-title">已导出到「{{ folder_name }}」</h2>
+  <p class="done-file">{{ doc.title }}</p>
+  <p class="small muted done-meta">
+    {{ doc.get_fmt_display }} · {{ doc.size_text }} · {{ doc.created_at|date:"Y-m-d H:i" }} 生成
+  </p>
+
+  <div class="grid-2 done-actions">
+    <a class="btn btn-ghost" href="{{ docs_url }}">查看文档</a>
+    <a class="btn btn-primary" href="{{ preview_url }}">继续打印</a>
+  </div>
+</div>
+
+<p class="small muted done-foot">
+  卷子留在「{{ folder_name }}」，回打印预览还能接着调分组和题号
+</p>
+{% endblock %}
+
+{% block tabbar %}{% endblock %}
