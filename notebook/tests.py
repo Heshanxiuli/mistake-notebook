@@ -851,9 +851,158 @@ class PaperExportTests(BaseSetUp):
         self.assertIn("application/msword", word["Content-Type"])
         self.assertIn("一根绳子", word.content.decode("utf-8"))
         txt = self.client.get(reverse("notebook:paper_export", args=[paper.pk]) + "?format=txt")
-        self.assertIn("参考答案", txt.content.decode("utf-8"))
+        self.assertIn("一根绳子", txt.content.decode("utf-8"))
+        self.assertNotIn("参考答案", txt.content.decode("utf-8"))
         paper.refresh_from_db()
         self.assertEqual(paper.export_count, 2)
+
+    def test_answers_ai_mode_adds_answer_section(self):
+        """点「系统 AI 生成」后：卷子缓存答案，预览多一块答案区，导出才带答案。"""
+        self.login()
+        m = self.make_mistake(
+            stem="一件商品先降价 10%，再涨价 10%，现价和原价相比是涨了还是降了？"
+        )
+        self.client.post(reverse("notebook:paper_create"), {"ids": [m.pk]})
+        paper = Paper.objects.get()
+
+        preview = self.client.get(reverse("notebook:paper_print", args=[paper.pk]))
+        self.assertNotContains(preview, "参考答案与解析")
+        self.assertContains(preview, "生成答案")
+        self.assertContains(preview, "这份卷子还没生成答案")
+
+        resp = self.client.post(
+            reverse("notebook:paper_answers", args=[paper.pk]), {"mode": "ai"}, follow=True
+        )
+        self.assertEqual(resp.status_code, 200)
+        paper.refresh_from_db()
+        self.assertEqual(paper.answer_mode, "ai")
+        cached = paper.answers[str(m.pk)]
+        self.assertEqual(cached["source"], "ai")
+        self.assertIn("99", cached["answer"])
+
+        preview = self.client.get(reverse("notebook:paper_print", args=[paper.pk]))
+        self.assertContains(preview, "参考答案与解析")
+        self.assertContains(preview, "答案 · 系统")
+
+        word = self.client.get(reverse("notebook:paper_export", args=[paper.pk]) + "?format=word")
+        body = word.content.decode("utf-8")
+        self.assertIn("参考答案与解析", body)
+        self.assertIn("99", body)
+
+        pdf = self.client.get(reverse("notebook:paper_export", args=[paper.pk]) + "?format=pdf")
+        self.assertEqual(pdf.status_code, 200)
+
+        txt = self.client.get(reverse("notebook:paper_export", args=[paper.pk]) + "?format=txt")
+        self.assertIn("参考答案与解析", txt.content.decode("utf-8"))
+
+    def test_answers_custom_mode_uses_user_answer_first(self):
+        """自定义生成：写过答案的题原样用，没写的题才由系统补。"""
+        self.login()
+        written = self.make_mistake(title="写过的", answer="2 ∶ 5\n解析：同乘 10 再同除 3")
+        blank = self.make_mistake(
+            title="没写的",
+            stem="一根绳子剪去全长的 1/4 后还剩 9 米，原来多长？",
+            answer="",
+            analysis="",
+        )
+        self.client.post(reverse("notebook:paper_create"), {"ids": [written.pk, blank.pk]})
+        paper = Paper.objects.get()
+
+        self.client.post(reverse("notebook:paper_answers", args=[paper.pk]), {"mode": "custom"})
+        paper.refresh_from_db()
+        self.assertEqual(paper.answer_mode, "custom")
+
+        mine = paper.answers[str(written.pk)]
+        self.assertEqual(mine["source"], "user")
+        self.assertEqual(mine["answer"], "2 ∶ 5")
+        self.assertIn("同乘 10", mine["analysis"])
+
+        auto = paper.answers[str(blank.pk)]
+        self.assertEqual(auto["source"], "ai")
+        self.assertIn("12", auto["answer"])
+
+        word = self.client.get(reverse("notebook:paper_export", args=[paper.pk]) + "?format=word")
+        body = word.content.decode("utf-8")
+        self.assertIn("你自己写的", body)
+
+    def test_answers_can_be_cleared(self):
+        """再点一次选「清除」，导出就回到只带题目。"""
+        self.login()
+        m = self.make_mistake(stem="化简比：0.6 ∶ 1.5")
+        self.client.post(reverse("notebook:paper_create"), {"ids": [m.pk]})
+        paper = Paper.objects.get()
+
+        self.client.post(reverse("notebook:paper_answers", args=[paper.pk]), {"mode": "ai"})
+        paper.refresh_from_db()
+        self.assertEqual(paper.answer_mode, "ai")
+
+        self.client.post(reverse("notebook:paper_answers", args=[paper.pk]), {"mode": "none"})
+        paper.refresh_from_db()
+        self.assertEqual(paper.answer_mode, "none")
+        self.assertEqual(paper.answers, {})
+
+        word = self.client.get(reverse("notebook:paper_export", args=[paper.pk]) + "?format=word")
+        self.assertNotIn("参考答案与解析", word.content.decode("utf-8"))
+
+    def test_answers_on_empty_paper_warns(self):
+        self.login()
+        paper = Paper.objects.create(
+            owner=self.user,
+            title="空卷子",
+            grade="六年级上学期",
+            subject=self.subject,
+        )
+        resp = self.client.post(
+            reverse("notebook:paper_answers", args=[paper.pk]), {"mode": "ai"}, follow=True
+        )
+        self.assertContains(resp, "还没有题目")
+        paper.refresh_from_db()
+        self.assertEqual(paper.answer_mode, "none")
+
+
+class AnswerSolverTests(BaseSetUp):
+    """没配大模型时用的离线解题器，认得出的题型要算出正确结果。"""
+
+    def solve(self, stem, answer="", analysis=""):
+        from notebook.ai_answers import _local_solve
+
+        mistake = self.make_mistake(stem=stem, answer=answer, analysis=analysis)
+        return _local_solve(mistake)
+
+    def test_percent_up_and_down(self):
+        got = self.solve("一件商品先降价 10%，再涨价 10%，现价和原价相比？")
+        self.assertIn("99", got["answer"])
+        self.assertIn("降", got["answer"])
+        self.assertIn("1)", got["analysis"])
+
+    def test_circle_circumference(self):
+        got = self.solve("一个圆的直径是 8 厘米，周长是多少？（π 取 3.14）")
+        self.assertEqual(got["answer"], "25.12 厘米")
+        self.assertIn("C = 3.14 × 8", got["analysis"])
+
+    def test_circle_area_uses_radius(self):
+        got = self.solve("一个圆的直径是 10 厘米，面积是多少？")
+        self.assertEqual(got["answer"], "78.5 平方厘米")
+
+    def test_ratio_is_reduced(self):
+        got = self.solve("化简比：0.6 ∶ 1.5")
+        self.assertEqual(got["answer"], "2 ∶ 5")
+        self.assertIn("最大公因数", got["analysis"])
+
+    def test_fraction_left_over(self):
+        got = self.solve("一根绳子剪去全长的 1/4 后还剩 9 米，原来长多少米？")
+        self.assertEqual(got["answer"], "12 米")
+        self.assertIn("3/4", got["analysis"])
+
+    def test_image_only_question_falls_back_honestly(self):
+        got = self.solve("")
+        self.assertIn("图片题", got["answer"])
+        self.assertIn("补", got["analysis"])
+
+    def test_user_answer_is_split_from_its_analysis(self):
+        got = self.solve("化简比：0.6 ∶ 1.5", answer="2 ∶ 5\n解析：同乘 10 再同除 3")
+        self.assertEqual(got["answer"], "2 ∶ 5")
+        self.assertNotIn("解析", got["answer"])
 
     def test_export_keeps_question_image(self):
         """图片题导出后图片要跟着走：Word 内嵌 base64，PDF 里有图片对象。"""
@@ -1764,10 +1913,23 @@ class PrintPreviewTests(BaseSetUp):
         self.assertGreater(len(resp.content), 1000)
 
     def test_pdf_every_page_has_content(self):
-        """两页 PDF 的每一页都要渲染出东西（PDFium 并发渲染曾经会返回空白页）。"""
-        doc = self._make_doc("pdf")
+        """多页 PDF 的每一页都要渲染出东西（PDFium 并发渲染曾经会返回空白页）。"""
+        long_paper = Paper.objects.create(
+            owner=self.user, title="多页卷子", subject=self.subject
+        )
+        long_paper.mistakes.set(
+            [
+                self.make_mistake(stem=f"第 {i} 题：计算 1/{i} + 1/{i + 1} 等于多少", difficulty=2)
+                for i in range(1, 15)
+            ]
+        )
+        self.client.post(
+            reverse("notebook:paper_download", args=[long_paper.pk]), {"format": "pdf"}
+        )
+        doc = Document.objects.latest("id")
         page = self.client.get(reverse("notebook:document_view", args=[doc.pk]))
-        self.assertEqual(len(page.context["page_numbers"]), 2)
+        total = len(page.context["page_numbers"])
+        self.assertGreaterEqual(total, 2)
         bodies = []
         for n in (1, 2):
             resp = self.client.get(reverse("notebook:document_page", args=[doc.pk, n]))

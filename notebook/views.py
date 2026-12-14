@@ -37,6 +37,7 @@ from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.clickjacking import xframe_options_sameorigin
 from django.views.decorators.http import require_POST
 
+from .ai_answers import answer_of, build_answers
 from .export import (
     apply_layout,
     flatten_groups,
@@ -1026,6 +1027,51 @@ def paper_group_add(request, pk):
 
 
 @login_required
+@require_POST
+def paper_answers(request, pk):
+    """「生成答案」：系统 AI 生成 / 自定义生成 / 清除答案。
+
+    - ai     每道题都由系统生成详细解答；
+    - custom 已经写过答案的题用用户自己的，其余仍然系统生成；
+    - none   清掉答案，导出的卷子就不带答案。
+    """
+    paper = get_object_or_404(
+        Paper.objects.select_related("subject"), pk=pk, owner=request.user
+    )
+    mode = request.POST.get("mode", "ai")
+    if mode not in ("ai", "custom", "none"):
+        mode = "ai"
+
+    back = reverse("notebook:paper_print", args=[paper.pk])
+    qs = request.META.get("QUERY_STRING", "")
+    where = f"{back}?{qs}" if qs else back
+
+    if not paper.mistakes.exists():
+        messages.error(request, "这张卷子还没有题目，先去选几道错题")
+        return redirect(where)
+
+    if mode == "none":
+        paper.answer_mode = "none"
+        paper.answers = {}
+        paper.save(update_fields=["answer_mode", "answers"])
+        messages.info(request, "已取消答案，导出的卷子只带题目")
+        return redirect(where)
+
+    paper.answer_mode = mode
+    paper.answers = build_answers(paper, mode)
+    paper.save(update_fields=["answer_mode", "answers"])
+
+    mine = sum(1 for item in paper.answers.values() if item.get("source") == "user")
+    if mode == "custom" and mine:
+        messages.success(request, f"答案已生成：{mine} 道用你自己写的，其余由系统补全")
+    elif mode == "custom":
+        messages.success(request, "你还没给题目写过答案，这次都由系统生成")
+    else:
+        messages.success(request, "答案已生成，导出时会附在卷子后面")
+    return redirect(where)
+
+
+@login_required
 def paper_print(request, pk):
     """打印预览：套卷命名、题型排序、格式·下载、分享到第三方。"""
     paper = get_object_or_404(
@@ -1051,6 +1097,22 @@ def paper_print(request, pk):
     items = flatten_groups(groups)
     for index, item in enumerate(items, start=1):
         item.no = index
+
+    # 「生成答案」：只把缓存里的答案贴出来，不重新算，页面打开得快
+    answer_rows = []
+    if paper.answer_mode != "none":
+        for item in items:
+            cache = answer_of(paper.answers, item)
+            if not cache:
+                continue
+            answer_rows.append(
+                {
+                    "no": item.no,
+                    "answer": cache.get("answer", ""),
+                    "analysis": cache.get("analysis", ""),
+                    "mine": cache.get("source") == "user",
+                }
+            )
 
     default_folder(request.user)
 
@@ -1079,19 +1141,39 @@ def paper_print(request, pk):
             "back_folder": back_folder,
             "back_url": back_url,
             "extra_qs": _back_query(request.user, request.GET),
+            "answer_rows": answer_rows,
         },
     )
+
+
+def _ensure_answers(paper, items):
+    """导出时用的答案：没点过「生成答案」就返回空，这样文件里不带答案。"""
+    if paper.answer_mode == "none":
+        return {}
+    if not paper.answers:
+        paper.answers = build_answers(paper, paper.answer_mode)
+        paper.save(update_fields=["answers"])
+    return paper.answers
 
 
 def _export_payload(paper, fmt, items):
     """按格式生成 (内容, 扩展名, MIME)。"""
     subject_name = paper.subject.name if paper.subject else "综合"
+    answers = _ensure_answers(paper, items)
     if fmt == "pdf":
-        return paper_to_pdf(paper.title, subject_name, items), "pdf", "application/pdf"
+        return (
+            paper_to_pdf(paper.title, subject_name, items, answers),
+            "pdf",
+            "application/pdf",
+        )
     if fmt == "txt":
-        return paper_to_text(paper.title, subject_name, items), "txt", "text/plain; charset=utf-8"
+        return (
+            paper_to_text(paper.title, subject_name, items, answers),
+            "txt",
+            "text/plain; charset=utf-8",
+        )
     return (
-        paper_to_word_html(paper.title, subject_name, items),
+        paper_to_word_html(paper.title, subject_name, items, answers),
         "doc",
         "application/msword; charset=utf-8",
     )

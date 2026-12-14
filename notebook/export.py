@@ -127,7 +127,40 @@ def apply_layout(items, groups, layout):
     return out
 
 
-def paper_to_text(title, subject_name, items) -> str:
+def _xml(text: str) -> str:
+    """reportlab 的 Paragraph 走的是迷你 HTML，题干里出现 < & 要先转义。"""
+    return (
+        str(text)
+        .replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+    )
+
+
+def _answer_rows(items, answers):
+    """把答案缓存整理成 [(序号, 答案, 解析, 是不是用户自己写的)]。
+
+    answers 为空（没点「生成答案」）就返回空列表，导出的卷子就不带答案。
+    """
+    if not answers:
+        return []
+    rows = []
+    for index, mistake in enumerate(items, start=1):
+        item = answers.get(str(mistake.id)) if isinstance(answers, dict) else None
+        if not item:
+            continue
+        rows.append(
+            (
+                index,
+                str(item.get("answer") or "").strip(),
+                str(item.get("analysis") or "").strip(),
+                item.get("source") == "user",
+            )
+        )
+    return rows
+
+
+def paper_to_text(title, subject_name, items, answers=None) -> str:
     items = list(items)
     lines = [
         title,
@@ -150,12 +183,15 @@ def paper_to_text(title, subject_name, items) -> str:
         lines.append("   答题区：________________________________________")
         lines.append("")
 
-    lines += ["", "二、参考答案与解析", ""]
-    for i, m in enumerate(items, start=1):
-        lines.append(f"{i}. 答案：{m.answer.strip() or '（未填写）'}")
-        if m.analysis.strip():
-            lines.append(f"   解析：{m.analysis.strip()}")
-        lines.append("")
+    rows = _answer_rows(items, answers)
+    if rows:
+        lines += ["", "二、参考答案与解析", ""]
+        for no, answer, analysis, mine in rows:
+            lines.append(f"{no}. {answer or '（未生成）'}{'　（你自己写的）' if mine else ''}")
+            if analysis:
+                for line in analysis.splitlines():
+                    lines.append(f"   {line}")
+            lines.append("")
     return "\n".join(lines)
 
 
@@ -241,8 +277,11 @@ def _pdf_image(data) -> RLImage | None:
     return flowable
 
 
-def paper_to_word_html(title, subject_name, items) -> str:
-    """生成 Word 可识别的 HTML（.doc），图片题把原图 base64 内嵌进去。"""
+def paper_to_word_html(title, subject_name, items, answers=None) -> str:
+    """生成 Word 可识别的 HTML（.doc），图片题把原图 base64 内嵌进去。
+
+    answers 传了才在末尾加「二、参考答案与解析」，没点「生成答案」就只出题目。
+    """
     items = list(items)
     rows = []
     for i, m in enumerate(items, start=1):
@@ -266,14 +305,25 @@ def paper_to_word_html(title, subject_name, items) -> str:
             """
         )
 
-    answers = []
-    for i, m in enumerate(items, start=1):
-        analysis = f"　解析：{m.analysis.strip()}" if m.analysis.strip() else ""
-        answers.append(
-            f'<p class="ans"><b>{i}.</b> {m.answer.strip() or "（未填写答案）"}{analysis}</p>'
+    answer_rows = _answer_rows(items, answers)
+    answer_html = []
+    for no, answer, analysis, mine in answer_rows:
+        tag = '　<span class="mine">（你自己写的）</span>' if mine else ""
+        detail = ""
+        if analysis:
+            detail = "".join(
+                '<p class="ans-step">' + line + "</p>" for line in analysis.splitlines()
+            )
+        answer_html.append(
+            f'<p class="ans"><b>{no}.</b> {answer or "（未生成）"}{tag}</p>{detail}'
         )
 
     created = timezone.localtime().strftime("%Y-%m-%d")
+    answers_block = ""
+    if answer_html:
+        answers_block = (
+            '<h2>二、参考答案与解析</h2>\n  ' + "".join(answer_html)
+        )
     return f"""<html xmlns:o="urn:schemas-microsoft-com:office:office"
       xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40">
 <head><meta charset="utf-8">
@@ -287,7 +337,9 @@ def paper_to_word_html(title, subject_name, items) -> str:
   .meta {{ font-size: 9pt; color: #666; margin: 0 0 6pt; }}
   .blank {{ border-bottom: 1px dotted #999; margin: 0 0 10pt; }}
   h2 {{ font-family: "黑体", SimHei; font-size: 13pt; margin-top: 22pt; }}
-  .ans {{ margin: 6pt 0; font-size: 10pt; }}
+  .ans {{ margin: 8pt 0 2pt; font-size: 10pt; font-weight: bold; }}
+  .ans-step {{ margin: 0 0 2pt 12pt; font-size: 9.5pt; color: #333; }}
+  .mine {{ color: #7c3aed; font-weight: normal; }}
 </style></head>
 <body>
   <h1>{title}</h1>
@@ -295,13 +347,15 @@ def paper_to_word_html(title, subject_name, items) -> str:
      题目数：{len(items)}　|　生成日期：{created}</p>
   <h2>一、题目</h2>
   {''.join(rows)}
-  <h2>二、参考答案与解析</h2>
-  {''.join(answers)}
+  {answers_block}
 </body></html>"""
 
 
-def paper_to_pdf(title, subject_name, items) -> bytes:
-    """生成真正的 PDF（内置中文 CID 字体，不依赖系统字体文件）。"""
+def paper_to_pdf(title, subject_name, items, answers=None) -> bytes:
+    """生成真正的 PDF（内置中文 CID 字体，不依赖系统字体文件）。
+
+    answers 传了才加「二、参考答案与解析」那一页，没点「生成答案」就只出题目。
+    """
     items = list(items)
     pdfmetrics.registerFont(UnicodeCIDFont("STSong-Light"))
 
@@ -312,6 +366,9 @@ def paper_to_pdf(title, subject_name, items) -> bytes:
     sub = ParagraphStyle("sub", parent=base, fontSize=9, textColor="#555555", alignment=1)
     part = ParagraphStyle("part", parent=base, fontSize=13, leading=22, spaceBefore=12)
     meta = ParagraphStyle("meta", parent=base, fontSize=8.5, textColor="#777777")
+    step = ParagraphStyle(
+        "step", parent=base, fontSize=9.5, leading=17, leftIndent=12, textColor="#333333"
+    )
 
     buffer = BytesIO()
     doc = SimpleDocTemplate(
@@ -338,9 +395,9 @@ def paper_to_pdf(title, subject_name, items) -> bytes:
         # 纯图片题：号码后面直接放图，不再插一句「题目见下图」
         stem = m.stem.strip() or ("" if m.image else "（未填写题干）")
         block = [
-            Paragraph(f"{i}. {stem}".strip(), base),
+            Paragraph(_xml(f"{i}. {stem}".strip()), base),
             Paragraph(
-                f"科目：{m.subject.name}　难度：{'★' * m.difficulty}　来源：{m.source or '—'}",
+                _xml(f"科目：{m.subject.name}　难度：{'★' * m.difficulty}　来源：{m.source or '—'}"),
                 meta,
             ),
         ]
@@ -354,13 +411,18 @@ def paper_to_pdf(title, subject_name, items) -> bytes:
         # 题干、备注、图片别被分页拆到两页
         story.append(KeepTogether(block))
 
-    story.append(PageBreak())
-    story.append(Paragraph("二、参考答案与解析", part))
-    for i, m in enumerate(items, start=1):
-        answer = m.answer.strip() or "（未填写答案）"
-        analysis = f"　解析：{m.analysis.strip()}" if m.analysis.strip() else ""
-        story.append(Paragraph(f"{i}. {answer}{analysis}", base))
-        story.append(Spacer(1, 6))
+    answer_rows = _answer_rows(items, answers)
+    if answer_rows:
+        story.append(PageBreak())
+        story.append(Paragraph("二、参考答案与解析", part))
+        for no, answer, analysis, mine in answer_rows:
+            tag = "　（你自己写的）" if mine else ""
+            line = f"{no}. {answer or '（未生成）'}{tag}"
+            block = [Paragraph(_xml(line), base)]
+            for text in analysis.splitlines():
+                block.append(Paragraph(_xml(text), step))
+            block.append(Spacer(1, 8))
+            story.append(KeepTogether(block))
 
     doc.build(story)
     return buffer.getvalue()

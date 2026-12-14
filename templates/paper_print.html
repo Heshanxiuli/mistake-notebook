@@ -51,6 +51,24 @@
   {% endfor %}
 </div>
 
+{% if answer_rows %}
+  <section class="answer-sheet" id="answer-sheet">
+    <h4 class="answer-title">
+      参考答案与解析
+      <span class="answer-mode">{% if paper.answer_mode == 'custom' %}自定义生成{% else %}系统 AI 生成{% endif %}</span>
+    </h4>
+    {% for row in answer_rows %}
+      <div class="answer-item">
+        <div class="answer-line">
+          <span class="no">{{ row.no }}.</span>{{ row.answer|default:"（未生成）" }}
+          {% if row.mine %}<span class="answer-tag">你自己写的</span>{% endif %}
+        </div>
+        {% if row.analysis %}<div class="answer-analysis">{{ row.analysis|linebreaksbr }}</div>{% endif %}
+      </div>
+    {% endfor %}
+  </section>
+{% endif %}
+
 <div class="grid-2 actions">
   <button class="btn" type="button" id="sort-open">
     <svg class="ico"><use href="#i-sort"/></svg>
@@ -64,15 +82,50 @@
     <svg class="ico"><use href="#i-share"/></svg>
     分享到第三方
   </button>
-  <a class="btn" href="{{ back_url }}">
-    <svg class="ico"><use href="#i-doc"/></svg>
-    查看文档
-  </a>
+  <button class="btn{% if paper.answer_mode != 'none' %} is-on{% endif %}" type="button" id="answers-open">
+    <svg class="ico"><use href="#i-sparkle"/></svg>
+    {% if paper.answer_mode == 'ai' %}答案 · 系统{% elif paper.answer_mode == 'custom' %}答案 · 自定义{% else %}生成答案{% endif %}
+  </button>
 </div>
 
 <p class="small muted" style="text-align:center;margin:14px 0 0;">
   默认导出 Word，也可以选 PDF；导出的卷子会留在「文档」页
 </p>
+{% if paper.answer_mode == 'none' %}
+  <p class="small muted answer-tip">这份卷子还没生成答案，导出的文件只带题目</p>
+{% endif %}
+
+<!-- 生成答案 -->
+<div class="dialog" id="dlg-answers" hidden>
+  <div class="dialog-card">
+    <h3 class="dialog-title">生成答案</h3>
+    <p class="dialog-hint" style="margin-top:2px;">生成的解答会附在卷子后面；不选就只出题目，不带答案</p>
+
+    <form method="post" action="{% url 'notebook:paper_answers' paper.pk %}?group={{ group }}&amp;sort={{ sort }}{{ extra_qs }}">
+      {% csrf_token %}
+      <button class="answer-option" type="submit" name="mode" value="ai">
+        <span class="answer-option-text">
+          <b>系统 AI 生成</b>
+          <small>每一道题都由 App 内置的 AI 读题，在后头补上详细解答</small>
+        </span>
+        <svg class="ico"><use href="#i-next"/></svg>
+      </button>
+      <button class="answer-option" type="submit" name="mode" value="custom">
+        <span class="answer-option-text">
+          <b>自定义生成</b>
+          <small>你在错题详情里写过的答案直接用，没写的题再由系统补</small>
+        </span>
+        <svg class="ico"><use href="#i-next"/></svg>
+      </button>
+      {% if paper.answer_mode != 'none' %}
+        <button class="answer-clear" type="submit" name="mode" value="none">清除答案（导出不带答案）</button>
+      {% endif %}
+      <div class="dialog-actions">
+        <button class="btn btn-ghost" type="button" data-close>取消</button>
+      </div>
+    </form>
+  </div>
+</div>
 
 <!-- 题型排序：悬浮在左侧的分组与排序面板 -->
 <aside class="sort-drawer" id="sort-drawer" aria-hidden="true"

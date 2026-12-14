@@ -314,6 +314,15 @@ class Paper(models.Model):
     export_count = models.PositiveIntegerField("导出次数", default=0)
     # 手工排过的分组版式：{"mode": "tag", "groups": [{"name": "...", "ids": [1, 2]}]}
     group_layout = models.JSONField("分组版式", default=dict, blank=True)
+    # 「生成答案」选了什么：none=不带答案（默认）、ai=全部系统生成、custom=有自己写的就用自己写的
+    answer_mode = models.CharField(
+        "答案方式",
+        max_length=8,
+        choices=[("none", "不带答案"), ("ai", "系统 AI 生成"), ("custom", "自定义生成")],
+        default="none",
+    )
+    # 生成结果缓存：{"<mistake_id>": {"answer": "...", "analysis": "...", "source": "ai|user"}}
+    answers = models.JSONField("答案缓存", default=dict, blank=True)
 
     class Meta:
         verbose_name = "错题卷"

@@ -81,6 +81,7 @@ urlpatterns = [
     path("papers/<int:pk>/delete/", views.paper_delete, name="paper_delete"),
     path("papers/<int:pk>/rename/", views.paper_rename, name="paper_rename"),
     path("papers/<int:pk>/layout/", views.paper_layout, name="paper_layout"),
+    path("papers/<int:pk>/answers/", views.paper_answers, name="paper_answers"),
     path(
         "papers/<int:pk>/group/add/",
         views.paper_group_add,

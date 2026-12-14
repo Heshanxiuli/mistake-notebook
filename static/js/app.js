@@ -580,6 +580,7 @@
   };
   bindDialog("download-open", "dlg-download");
   bindDialog("share-open", "dlg-share");
+  bindDialog("answers-open", "dlg-answers");
 
   var formatChips = document.querySelectorAll("[data-format-chips] .chip");
   Array.prototype.forEach.call(formatChips, function (chip) {
