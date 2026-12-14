@@ -176,6 +176,88 @@ def _analyze_ratio(stem):
     return answer, analysis
 
 
+_AREA = re.compile(
+    r"面积(?:是|为|约|：|:)?\s*(?:约)?\s*(\d+(?:\.\d+)?)\s*(平方米|平方厘米|平方分米|平方毫米)?"
+)
+
+
+def _with_unit(value, unit):
+    return f"{value}{(' ' + unit) if unit else ''}"
+
+
+_UNIT = re.compile(r"(平方米|平方厘米|平方分米|平方毫米)")
+
+
+def _unit_in(stem):
+    hit = _UNIT.search(stem)
+    return hit.group(1) if hit else ""
+
+
+def _tidy(stem):
+    """把「6 . 28」「50 ％」这类被空格掰开的数字拼回去。"""
+    stem = re.sub(r"(?<=\d)\s+(?=[.．])", "", stem)
+    stem = re.sub(r"(?<=[.．])\s+(?=\d)", "", stem)
+    stem = re.sub(r"(?<=\d)\s+(?=[%％])", "", stem)
+    return stem.replace("．", ".")
+
+
+def _analyze_square_circle(stem):
+    """圆和正方形套在一起：外方内圆的空白部分、正方形里画最大的圆。"""
+    if "面积" not in stem:
+        return None
+
+    # ① 正方形里画最大的圆（内切圆）：边长就是直径，用 r² = 边长² ÷ 4 绕开开方
+    if "正方形" in stem and "最大的圆" in stem:
+        hit = _AREA.search(stem.replace("圆的面积", ""))
+        if not hit:
+            return None
+        square = float(hit.group(1))
+        unit = hit.group(2) or _unit_in(stem)
+        radius_sq = square / 4
+        circle = 3.14 * radius_sq
+        answer = _with_unit(f"{circle:g}", unit)
+        lines = [
+            "考点：正方形和圆的关系（内切圆）。",
+            "思路：正方形里最大的圆，直径正好等于正方形的边长，所以 r² = 边长² ÷ 4。",
+            f"1) 正方形面积 = 边长² = {_with_unit(f'{square:g}', unit)}",
+            f"2) r² = 边长² ÷ 4 = {square:g} ÷ 4 = {radius_sq:g}",
+            f"3) 圆面积 = 3.14 × r² = 3.14 × {radius_sq:g} = {circle:g}（{_with_unit('', unit).strip() or '面积单位'}）",
+        ]
+        if "再在这个圆内画一个最大的正方形" in stem or "圆内画一个最大" in stem:
+            inner = square / 2
+            answer = f"{answer}；里面那个正方形是 {_with_unit(f'{inner:g}', unit)}"
+            lines += [
+                "4) 圆里再画最大的正方形：它的对角线就是直径，面积 = 直径² ÷ 2 = 边长² ÷ 2 = "
+                f"{square:g} ÷ 2 = {_with_unit(f'{inner:g}', unit)}",
+                "所以第二个正方形的面积正好是第一个的一半。",
+            ]
+        return answer, "\n".join(lines)
+
+    # ② 外方内圆：问空白部分 = 正方形 − 圆，正方形面积 = 直径² = 4r²
+    if "空白" in stem and "圆的面积" in stem:
+        hit = _AREA.search(stem)
+        if not hit:
+            return None
+        circle = float(hit.group(1))
+        unit = hit.group(2) or _unit_in(stem)
+        radius_sq = circle / 3.14
+        square = radius_sq * 4
+        blank = square - circle
+        answer = _with_unit(f"{blank:.2f}".rstrip("0").rstrip("."), unit)
+        analysis = "\n".join(
+            [
+                "考点：外方内圆——正方形边长就是圆的直径。",
+                "思路：先由圆的面积倒推出 r²，正方形面积 = 边长² = (2r)² = 4r²，再相减。",
+                f"1) 由 3.14 × r² = {circle:g} 得 r² = {circle:g} ÷ 3.14 = {radius_sq:g}",
+                f"2) 正方形面积 = 4r² = 4 × {radius_sq:g} = {_with_unit(f'{square:g}', unit)}",
+                f"3) 空白部分 = 正方形 − 圆 = {square:g} − {circle:g} = {_with_unit(f'{blank:.2f}', unit)}",
+                f"所以空白部分的面积是 {answer}。",
+            ]
+        )
+        return answer, analysis
+    return None
+
+
 def split_user_answer(text):
     """把用户写的一整段答案拆成（最终答案, 后面的补充）。
 
@@ -207,17 +289,46 @@ def _generic_analysis(mistake, user_answer, user_analysis):
     return answer, "\n".join(lines)
 
 
+_OCR_NOTE = "（题干是系统从图片里认出来的，认错的地方可以去错题详情改，改完再生成一次）"
+
+
+def _ocr_stem(mistake):
+    """图片题先认字：把图上的题目识别成文字，顺带存进题干，下次不用再认。"""
+    data = _read_image(mistake)
+    if not data:
+        return ""
+
+    from .ocr import read_text
+
+    text = read_text(data[0])
+    if len(re.sub(r"\s", "", text)) < 6:
+        return ""
+
+    from .models import Mistake
+
+    # 只在题干还是空的时候写回去，别覆盖用户自己打的字
+    Mistake.objects.filter(pk=mistake.pk, stem="").update(stem=text)
+    mistake.stem = text
+    return text
+
+
 def _local_solve(mistake):
     """离线规则解题器。"""
     stem = (mistake.stem or "").strip()
     user_answer = (mistake.answer or "").strip()
     user_analysis = (mistake.analysis or "").strip()
 
+    ocr_used = False
     if not stem:
-        # 纯图片题：没有文字题干，规则解题器读不到题面，老实说明并给出可行的下一步
+        # 图片题：先让 OCR 从图上把题目认出来，认出来了就照常解题
+        stem = _ocr_stem(mistake)
+        ocr_used = bool(stem)
+
+    if not stem:
+        # 认不出来（没装中文识别包 / 图太糊）：老实说明并给出可行的下一步
         head, tail = split_user_answer(user_answer)
         parts = [
-            "这道题录的是拍照 / 裁剪图，没有文字题干，自动解题拿不到题目内容。",
+            "这道题录的是拍照 / 裁剪图，系统没能从图上认出文字题干，自动解题拿不到题面。",
             "想让它自动出答案：在错题详情里点「换一张图 / 改题干」，把题目文字补充进去，再回来点「系统 AI 生成」。",
             "也可以改用「自定义生成」，直接填你自己写的答案。",
         ]
@@ -226,18 +337,28 @@ def _local_solve(mistake):
         if user_analysis:
             parts.append(f"你之前记的解析：{user_analysis}")
         return {
-            "answer": head or "（这道题是图片题，App 里还没有文字版题干，系统读不到题面）",
+            "answer": head or "（这道题是图片题，系统没认出题面）",
             "analysis": "\n".join(parts),
             "engine": "local",
         }
 
-    for solver in (_analyze_percent, _analyze_circle, _analyze_ratio, _analyze_fraction):
-        hit = solver(stem)
+    for solver in (
+        _analyze_square_circle,
+        _analyze_percent,
+        _analyze_circle,
+        _analyze_ratio,
+        _analyze_fraction,
+    ):
+        hit = solver(_tidy(stem))
         if hit:
             answer, analysis = hit
+            if ocr_used:
+                analysis = _OCR_NOTE + "\n" + analysis
             return {"answer": answer, "analysis": analysis, "engine": "local"}
 
     answer, analysis = _generic_analysis(mistake, user_answer, user_analysis)
+    if ocr_used:
+        analysis = _OCR_NOTE + "\n" + analysis
     return {"answer": answer, "analysis": analysis, "engine": "local"}
 
 

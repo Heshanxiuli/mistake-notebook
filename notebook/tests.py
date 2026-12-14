@@ -9,6 +9,7 @@ import re
 import shutil
 import tempfile
 from datetime import timedelta
+from unittest import mock
 
 from django.contrib.auth.models import User
 from django.core import mail
@@ -1003,6 +1004,81 @@ class AnswerSolverTests(BaseSetUp):
         got = self.solve("化简比：0.6 ∶ 1.5", answer="2 ∶ 5\n解析：同乘 10 再同除 3")
         self.assertEqual(got["answer"], "2 ∶ 5")
         self.assertNotIn("解析", got["answer"])
+
+    def test_square_with_biggest_circle(self):
+        got = self.solve("在一个面积是 20 平方厘米的正方形内画一个最大的圆，圆的面积是多少？")
+        self.assertEqual(got["answer"], "15.7 平方厘米")
+
+    def test_circle_area_gives_blank_part(self):
+        got = self.solve(
+            "如图，如果图中圆的面积是 6.28 平方米，那么整个图形中空白部分的面积是多少平方米？"
+        )
+        self.assertEqual(got["answer"], "1.72 平方米")
+        self.assertIn("4r²", got["analysis"])
+
+    def test_numbers_split_by_spaces_still_parse(self):
+        """OCR 常把 6.28 拆成「6 . 28」，要能拼回来。"""
+        got = self.solve("如果图中圆的面积是 6 . 28 ，那么空白部分的面积是多少平方米？")
+        self.assertEqual(got["answer"], "1.72 平方米")
+
+
+class ImageQuestionOcrTests(BaseSetUp):
+    """图片题：先用 OCR 把图上的题目认成文字，再照常解题。"""
+
+    def setUp(self):
+        super().setUp()
+        self.login()
+
+    def _image_mistake(self):
+        shot = SimpleUploadedFile("q.png", PNG_1PX, content_type="image/png")
+        return self.make_mistake(stem="", answer="", analysis="", image=shot)
+
+    def test_ocr_text_becomes_stem_and_gets_solved(self):
+        m = self._image_mistake()
+        self.client.post(reverse("notebook:paper_create"), {"ids": [m.pk]})
+        paper = Paper.objects.get()
+
+        with mock.patch(
+            "notebook.ocr.read_text",
+            return_value="一个圆的直径是 8 厘米，周长是多少？（π 取 3.14）",
+        ):
+            self.client.post(reverse("notebook:paper_answers", args=[paper.pk]), {"mode": "ai"})
+
+        m.refresh_from_db()
+        self.assertEqual(m.stem, "一个圆的直径是 8 厘米，周长是多少？（π 取 3.14）")
+        paper.refresh_from_db()
+        cached = paper.answers[str(m.pk)]
+        self.assertEqual(cached["answer"], "25.12 厘米")
+        self.assertIn("图片里认出来的", cached["analysis"])
+
+    def test_ocr_failure_keeps_honest_hint(self):
+        m = self._image_mistake()
+        self.client.post(reverse("notebook:paper_create"), {"ids": [m.pk]})
+        paper = Paper.objects.get()
+
+        with mock.patch("notebook.ocr.read_text", return_value=""):
+            self.client.post(reverse("notebook:paper_answers", args=[paper.pk]), {"mode": "ai"})
+
+        m.refresh_from_db()
+        self.assertEqual(m.stem, "")
+        paper.refresh_from_db()
+        self.assertIn("没能从图上认出", paper.answers[str(m.pk)]["analysis"])
+
+    def test_ocr_does_not_overwrite_typed_stem(self):
+        from notebook.ai_answers import _ocr_stem
+
+        shot = SimpleUploadedFile("q.png", PNG_1PX, content_type="image/png")
+        m = self.make_mistake(stem="我自己打的题干", image=shot)
+        with mock.patch("notebook.ocr.read_text", return_value="识别出来的东西"):
+            self.assertEqual(_ocr_stem(m), "识别出来的东西")
+        m.refresh_from_db()
+        self.assertEqual(m.stem, "我自己打的题干")
+
+    def test_clean_text_tightens_ocr_spacing(self):
+        from notebook.ocr import clean_text
+
+        self.assertEqual(clean_text("一 个 圆 的 直 径 是 8"), "一个圆的直径是8")
+        self.assertEqual(clean_text("面积是 6 . 28 平方米"), "面积是6.28平方米")
 
     def test_export_keeps_question_image(self):
         """图片题导出后图片要跟着走：Word 内嵌 base64，PDF 里有图片对象。"""
