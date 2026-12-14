@@ -36,6 +36,17 @@ PNG_1PX = base64.b64decode(
 )
 
 
+def make_png(width, height):
+    """造一张指定尺寸的白底图，用来验导出时的缩放。"""
+    from io import BytesIO
+
+    from PIL import Image
+
+    buffer = BytesIO()
+    Image.new("RGB", (width, height), "#ffffff").save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
 class BaseSetUp(TestCase):
     def setUp(self):
         self.subject = Subject.objects.create(name="数学", color="#8B5CF6", icon="📐")
@@ -595,7 +606,7 @@ class UploadAndCrudTests(BaseSetUp):
         second = self.client.post(
             reverse("notebook:mistake_capture_upload"),
             {
-                "image": SimpleUploadedFile("extra.png", PNG_1PX, content_type="image/png"),
+                "image": SimpleUploadedFile("extra.png", make_png(1200, 900), content_type="image/png"),
                 "append": "1",
             },
         ).json()
@@ -620,11 +631,39 @@ class UploadAndCrudTests(BaseSetUp):
         paper = Paper.objects.latest("id")
         preview = self.client.get(reverse("notebook:paper_print", args=[paper.pk]))
         self.assertContains(preview, mistake.shots.first().image.url)
+        self.assertContains(preview, 'class="sheet-shot"')
+        # 题干已经有字，主照片不该再上卷子
+        self.assertNotContains(preview, mistake.image.url)
 
         word = self.client.get(reverse("notebook:paper_export", args=[paper.pk]) + "?format=word")
-        self.assertEqual(word.content.decode("utf-8").count("data:image/jpeg;base64,"), 2)
+        html = word.content.decode("utf-8")
+        self.assertEqual(html.count("data:image/jpeg;base64,"), 1)
+        # 补图压到 320×240 以内，跟题干一个量级
+        self.assertIn('width="320"', html)
         txt = self.client.get(reverse("notebook:paper_export", args=[paper.pk]) + "?format=txt")
         self.assertIn("补充图", txt.content.decode("utf-8"))
+
+    def test_paper_keeps_photo_only_for_pure_image_question(self):
+        """纯图片题（没填题干）照旧把照片排版进卷子。"""
+        self.login()
+        self.client.post(
+            reverse("notebook:mistake_capture_upload"),
+            {"image": SimpleUploadedFile("crop.png", make_png(800, 600), content_type="image/png")},
+        )
+        self.client.post(reverse("notebook:mistake_create"), {"subject": self.subject.pk})
+        image_q = Mistake.objects.latest("id")
+        self.assertEqual(image_q.stem, "")
+
+        self.client.post(reverse("notebook:paper_create"), {"ids": [image_q.pk]})
+        paper = Paper.objects.latest("id")
+        preview = self.client.get(reverse("notebook:paper_print", args=[paper.pk]))
+        self.assertContains(preview, image_q.image.url)
+
+        word = self.client.get(reverse("notebook:paper_export", args=[paper.pk]) + "?format=word")
+        self.assertEqual(word.content.decode("utf-8").count("data:image/jpeg;base64,"), 1)
+        pdf = self.client.get(reverse("notebook:paper_export", args=[paper.pk]) + "?format=pdf")
+        self.assertEqual(pdf.status_code, 200)
+        self.assertTrue(pdf.content.startswith(b"%PDF"))
 
     def test_extra_crop_can_be_removed(self):
         self.login()

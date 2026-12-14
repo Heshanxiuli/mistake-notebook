@@ -36,6 +36,11 @@ PDF_MAX_IMG_H = 360
 # Word（HTML 版 .doc）正文宽度按 96dpi 折算成 px，单张图高度也封顶，免得整页放不下
 WORD_CONTENT_PX = 600
 WORD_MAX_IMG_PX = 760
+# 题干里的表格 / 图形补图：只占正文一小块，不能跟整页照片一样大
+WORD_SHOT_PX = 320
+WORD_SHOT_H_PX = 240
+PDF_SHOT_W = 200
+PDF_SHOT_H = 150
 
 # 题型关键词：命中即归到对应题型，都没有就归「解答题」
 TYPE_RULES = [
@@ -266,10 +271,10 @@ def _read_shots(mistake):
     return out
 
 
-def _word_image_tag(data) -> str:
+def _word_image_tag(data, max_w=WORD_CONTENT_PX, max_h=WORD_MAX_IMG_PX) -> str:
     """Word（HTML 版 .doc）里的内嵌图：base64 直接塞进文件，换台电脑也不会掉图。"""
     raw, mime, width, height = data
-    scale = min(1.0, WORD_CONTENT_PX / float(width), WORD_MAX_IMG_PX / float(height))
+    scale = min(1.0, max_w / float(width), max_h / float(height))
     width, height = max(1, int(width * scale)), max(1, int(height * scale))
     payload = base64.b64encode(raw).decode("ascii")
     return (
@@ -279,7 +284,7 @@ def _word_image_tag(data) -> str:
     )
 
 
-def _pdf_image(data) -> RLImage | None:
+def _pdf_image(data, max_w=PDF_CONTENT_W, max_h=PDF_MAX_IMG_H) -> RLImage | None:
     """PDF 里的题目图片：按正文宽度等比缩放，太高的再压一档。"""
     raw, _mime, width, height = data
     try:
@@ -287,12 +292,12 @@ def _pdf_image(data) -> RLImage | None:
     except Exception:
         return None
     draw_w, draw_h = float(width), float(height)
-    if draw_w > PDF_CONTENT_W:
-        draw_h *= PDF_CONTENT_W / draw_w
-        draw_w = PDF_CONTENT_W
-    if draw_h > PDF_MAX_IMG_H:
-        draw_w *= PDF_MAX_IMG_H / draw_h
-        draw_h = PDF_MAX_IMG_H
+    if draw_w > max_w:
+        draw_h *= max_w / draw_w
+        draw_w = max_w
+    if draw_h > max_h:
+        draw_w *= max_h / draw_h
+        draw_h = max_h
     flowable.drawWidth, flowable.drawHeight = draw_w, draw_h
     return flowable
 
@@ -305,10 +310,10 @@ def paper_to_word_html(title, subject_name, items, answers=None) -> str:
     items = list(items)
     rows = []
     for i, m in enumerate(items, start=1):
-        # 纯图片题：号码后面直接放图，不再插一句「题目见下图」
+        # 纯图片题：号码后面直接放图；题干已经有字的，照片不再贴一遍
         stem = m.stem.strip() or ("" if m.image else "（未填写题干）")
         picture = ""
-        data = _read_image(m)
+        data = None if m.has_text_stem else _read_image(m)
         shots = _read_shots(m)
         if data:
             # 图和题号写在同一段里（中间用 <br>），Word 分页时才不会把图甩到下一页去；
@@ -320,7 +325,7 @@ def paper_to_word_html(title, subject_name, items, answers=None) -> str:
         for shot in shots:
             picture += (
                 '<br><span style="font-size:6pt;line-height:6pt">&nbsp;</span><br>'
-                + _word_image_tag(shot)
+                + _word_image_tag(shot, WORD_SHOT_PX, WORD_SHOT_H_PX)
             )
         rows.append(
             f"""
@@ -418,7 +423,7 @@ def paper_to_pdf(title, subject_name, items, answers=None) -> bytes:
         Paragraph("一、题目", part),
     ]
     for i, m in enumerate(items, start=1):
-        # 纯图片题：号码后面直接放图，不再插一句「题目见下图」
+        # 纯图片题：号码后面直接放图；题干已经有字的，照片不再贴一遍
         stem = m.stem.strip() or ("" if m.image else "（未填写题干）")
         block = [
             Paragraph(_xml(f"{i}. {stem}".strip()), base),
@@ -427,7 +432,7 @@ def paper_to_pdf(title, subject_name, items, answers=None) -> bytes:
                 meta,
             ),
         ]
-        data = _read_image(m)
+        data = None if m.has_text_stem else _read_image(m)
         shots = _read_shots(m)
         if data:
             flowable = _pdf_image(data)
@@ -435,7 +440,7 @@ def paper_to_pdf(title, subject_name, items, answers=None) -> bytes:
                 block.append(Spacer(1, 4))
                 block.append(flowable)
         for shot in shots:
-            flowable = _pdf_image(shot)
+            flowable = _pdf_image(shot, PDF_SHOT_W, PDF_SHOT_H)
             if flowable is not None:
                 block.append(Spacer(1, 4))
                 block.append(flowable)

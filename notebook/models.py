@@ -185,6 +185,15 @@ class Mistake(models.Model):
         return {"vague": "#F2A93B", "known": "#2FA97A", "error": "#F0663F"}.get(self.status, "#A78BFA")
 
     @property
+    def has_text_stem(self):
+        """题干预填过文字（手打或 OCR 认出来的）。
+
+        这种题照片上的字已经在题干里了，卷子上只排文字，不再把整张照片贴一遍；
+        照片里的表格、图形另外挂了补充图，照常排进去。
+        """
+        return bool((self.stem or "").strip())
+
+    @property
     def stars(self):
         """难度星级，如 ★★★。"""
         return "★" * self.difficulty
