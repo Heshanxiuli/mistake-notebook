@@ -832,6 +832,39 @@ def folder_delete(request, pk):
     return redirect("notebook:documents")
 
 
+_CN_DIGITS = "零一二三四五六七八九"
+
+
+def _cn_number(n):
+    """1 → 一，10 → 十，21 → 二十一；上百就退回阿拉伯数字。"""
+    if n < 10:
+        return _CN_DIGITS[n] if n > 0 else str(n)
+    if n > 99:
+        return str(n)
+    tens, ones = divmod(n, 10)
+    head = "十" if tens == 1 else _CN_DIGITS[tens] + "十"
+    return head + (_CN_DIGITS[ones] if ones else "")
+
+
+def _today_paper_title(user, now):
+    """默认组卷名：年月日 + 当天第几套，如 2026-12-14_第二套。"""
+    start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    taken = set(
+        Paper.objects.filter(
+            owner=user,
+            created_at__gte=start,
+            created_at__lt=start + timedelta(days=1),
+        ).values_list("title", flat=True)
+    )
+    n = len(taken) + 1
+    title = f"{now:%Y-%m-%d}_第{_cn_number(n)}套"
+    # 当天已有同名（删过卷子、或手工改成同款名字）就往后顺延，别撞名
+    while title in taken:
+        n += 1
+        title = f"{now:%Y-%m-%d}_第{_cn_number(n)}套"
+    return title
+
+
 @login_required
 @require_POST
 def paper_create(request):
@@ -850,7 +883,7 @@ def paper_create(request):
     today = timezone.localtime()
     paper = Paper.objects.create(
         owner=request.user,
-        title=f"{today:%Y-%m-%d}_第一套",
+        title=_today_paper_title(request.user, today),
         grade=current_grade(request.user),
         subject=mistakes[0].subject,
         note=f"{len(mistakes)} 道错题",

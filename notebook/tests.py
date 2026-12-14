@@ -8,12 +8,14 @@ import json
 import re
 import shutil
 import tempfile
+from datetime import timedelta
 
 from django.contrib.auth.models import User
 from django.core import mail
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
 from django.urls import reverse
+from django.utils import timezone
 
 from .models import (
     Chapter,
@@ -858,6 +860,71 @@ class PaperExportTests(BaseSetUp):
         resp = self.client.post(reverse("notebook:paper_create"), {}, follow=True)
         self.assertContains(resp, "还没选错题")
         self.assertEqual(Paper.objects.count(), 0)
+
+    def test_paper_title_numbers_up_within_the_day(self):
+        """同一天连着组卷：第一套、第二套、第三套，不再都是第一套。"""
+        self.login()
+        m = self.make_mistake()
+        day = timezone.localtime()
+        prefix = f"{day:%Y-%m-%d}_"
+        for index, suffix in enumerate(["第一套", "第二套", "第三套"], start=1):
+            self.client.post(reverse("notebook:paper_create"), {"ids": [m.pk]})
+            paper = Paper.objects.latest("id")
+            self.assertEqual(paper.title, prefix + suffix)
+            self.assertEqual(Paper.objects.count(), index)
+
+        # 导出的文件名跟着卷名走
+        self.client.post(
+            reverse("notebook:paper_download", args=[paper.pk]), {"format": "pdf"}
+        )
+        doc = Document.objects.get()
+        self.assertEqual(doc.title, prefix + "第三套.pdf")
+
+    def test_paper_title_ignores_other_days_and_other_users(self):
+        self.login()
+        m = self.make_mistake()
+        self.client.post(reverse("notebook:paper_create"), {"ids": [m.pk]})
+        old = Paper.objects.get()
+        Paper.objects.filter(pk=old.pk).update(
+            created_at=timezone.localtime() - timedelta(days=1)
+        )
+
+        other = User.objects.create_user(username="other3", password="pass12345678")
+        other_m = Mistake.objects.create(
+            owner=other, subject=self.subject, stem="别人的题", grade="六年级上学期"
+        )
+        self.client.login(username="other3", password="pass12345678")
+        self.client.post(reverse("notebook:paper_create"), {"ids": [other_m.pk]})
+        self.assertEqual(Paper.objects.latest("id").title, f"{timezone.localtime():%Y-%m-%d}_第一套")
+
+        self.login()
+        self.client.post(reverse("notebook:paper_create"), {"ids": [m.pk]})
+        second = Paper.objects.latest("id")
+        self.assertEqual(second.title, f"{timezone.localtime():%Y-%m-%d}_第一套")
+        self.assertNotEqual(second.pk, old.pk)
+
+    def test_paper_title_avoids_taken_name(self):
+        """当天已经手工占了「第二套」这个名字，新卷就顺延到第三套。"""
+        self.login()
+        m = self.make_mistake()
+        Paper.objects.create(
+            owner=self.user,
+            title=f"{timezone.localtime():%Y-%m-%d}_第二套",
+            grade="六年级上学期",
+            subject=self.subject,
+        )
+        self.client.post(reverse("notebook:paper_create"), {"ids": [m.pk]})
+        self.assertEqual(
+            Paper.objects.latest("id").title, f"{timezone.localtime():%Y-%m-%d}_第三套"
+        )
+
+    def test_cn_number_formats(self):
+        from notebook.views import _cn_number
+
+        cases = {1: "一", 2: "二", 9: "九", 10: "十", 11: "十一", 20: "二十", 21: "二十一", 99: "九十九"}
+        for n, cn in cases.items():
+            self.assertEqual(_cn_number(n), cn)
+        self.assertEqual(_cn_number(100), "100")
 
     def test_rename_paper(self):
         self.login()
