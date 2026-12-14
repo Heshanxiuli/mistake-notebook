@@ -29,6 +29,14 @@
       <div class="no-img">{{ mistake.stem|default:"这道题没有配图" }}</div>
     {% endif %}
   </div>
+  {% if mistake.shots.all %}
+    <p class="small muted" style="margin:8px 0 4px;">题干补图（表格 / 图形）</p>
+    <div class="shot-extra-row">
+      {% for shot in mistake.shots.all %}
+        <div class="shot-extra-item"><img src="{{ shot.image.url }}" alt="题干补充图"></div>
+      {% endfor %}
+    </div>
+  {% endif %}
 
   <details>
     <summary class="chip" style="display:inline-flex;">换一张图 / 改题干</summary>

@@ -57,6 +57,7 @@ from .models import (
     Folder,
     KnowledgeTag,
     Mistake,
+    MistakeShot,
     Paper,
     Profile,
     Section,
@@ -307,6 +308,7 @@ def mistake_capture(request):
         {
             "active_tab": "home",
             "next_url": back,
+            "append": request.GET.get("append") == "1",
         },
     )
 
@@ -314,17 +316,28 @@ def mistake_capture(request):
 @login_required
 @require_POST
 def mistake_capture_upload(request):
-    """接收前端裁剪好的图（canvas 导出的 png），存成待录入的临时图。"""
+    """接收前端裁剪好的图（canvas 导出的 png），存成待录入的临时图。
+
+    append=1 表示这是题干里补的表格 / 图形截图，接着往列表后面加，不替换主图。
+    """
     shot = request.FILES.get("image")
     if not shot:
         return JsonResponse({"ok": False, "error": "没有收到图片"}, status=400)
     key = uuid.uuid4().hex
     default_storage.save(f"crops/{key}.png", ContentFile(shot.read()))
-    # 上一次没落地的裁剪图顺手清掉，不留垃圾文件
-    for old in request.session.get("pending_crops") or []:
-        if old != key and _CROP_KEY_RE.match(old):
+    kept = [
+        old
+        for old in (request.session.get("pending_crops") or [])
+        if old != key and _CROP_KEY_RE.match(old)
+    ]
+    if request.POST.get("append") == "1":
+        kept.append(key)
+    else:
+        # 上一次没落地的裁剪图顺手清掉，不留垃圾文件
+        for old in kept:
             default_storage.delete(f"crops/{old}.png")
-    request.session["pending_crops"] = [key]
+        kept = [key]
+    request.session["pending_crops"] = kept
     return JsonResponse(
         {"ok": True, "key": key, "url": reverse("notebook:mistake_crop_photo", args=[key])}
     )
@@ -344,6 +357,110 @@ def mistake_crop_photo(request, key):
 
 
 @login_required
+@require_POST
+def mistake_crop_drop(request, key):
+    """录入页里删掉一张还没落地的裁剪图（主图或补充图）。"""
+    key = (key or "").strip()
+    keys = [k for k in (request.session.get("pending_crops") or []) if k != key]
+    request.session["pending_crops"] = keys
+    if _CROP_KEY_RE.match(key):
+        try:
+            default_storage.delete(f"crops/{key}.png")
+        except OSError:
+            pass
+    return JsonResponse({"ok": True, "count": len(keys)})
+
+
+def _enhance_image(raw, brightness=1.0, contrast=1.0, sharpen=1, drop_ink=1, scale=1.5):
+    """把框选的题目照片修成「扫描件」：提亮纸面、压深笔画、可选抹掉彩色笔迹、放大。"""
+    from PIL import Image, ImageEnhance, ImageFilter, ImageOps
+
+    image = Image.open(BytesIO(raw))
+    image.load()
+    image = image.convert("RGB")
+
+    if drop_ink:
+        # 饱和度高的像素基本是红笔 / 蓝笔 / 荧光笔，直接刷成纸白，黑色印刷字留着
+        hsv = image.convert("HSV")
+        saturation = hsv.split()[1]
+        mask = saturation.point(lambda value: 255 if value > 70 else 0)
+        mask = mask.filter(ImageFilter.MaxFilter(3))
+        image = Image.composite(Image.new("RGB", image.size, "#ffffff"), image, mask)
+
+    if brightness != 1.0:
+        image = ImageEnhance.Brightness(image).enhance(brightness)
+    if contrast != 1.0:
+        image = ImageEnhance.Contrast(image).enhance(contrast)
+    if scale and scale != 1:
+        image = image.resize(
+            (max(1, int(image.width * scale)), max(1, int(image.height * scale))),
+            Image.LANCZOS,
+        )
+    if sharpen:
+        for _ in range(min(int(sharpen), 2)):
+            image = image.filter(ImageFilter.UnsharpMask(radius=1.6, percent=160, threshold=2))
+    return image
+
+
+@login_required
+def mistake_enhance(request, key):
+    """「清晰图片」：去手写彩色笔迹 + 扫描增强，修完直接回录入页（不自动提题干）。"""
+    if not _CROP_KEY_RE.match(key):
+        raise Http404("图片不存在")
+    path = f"crops/{key}.png"
+    if not default_storage.exists(path):
+        raise Http404("图片不存在")
+
+    back = reverse("notebook:mistake_create")
+    if request.method == "POST":
+        try:
+            brightness = float(request.POST.get("brightness") or 1.06)
+            contrast = float(request.POST.get("contrast") or 1.5)
+        except ValueError:
+            brightness, contrast = 1.06, 1.5
+        brightness = min(max(brightness, 0.8), 1.4)
+        contrast = min(max(contrast, 1.0), 2.4)
+        drop_ink = 0 if request.POST.get("drop_ink") in ("0", "off") else 1
+        sharpen = 0 if request.POST.get("sharpen") in ("0", "off") else 1
+        scale = 1.5 if request.POST.get("hd") in ("1", "on") else 1.0
+
+        with default_storage.open(path, "rb") as fh:
+            raw = fh.read()
+        try:
+            image = _enhance_image(raw, brightness, contrast, sharpen, drop_ink, scale)
+            buffer = BytesIO()
+            image.save(buffer, format="PNG")
+        except Exception:
+            messages.error(request, "这张图修不动（可能格式有问题），换一张试试")
+            return redirect(back)
+
+        new_key = uuid.uuid4().hex
+        default_storage.save(f"crops/{new_key}.png", ContentFile(buffer.getvalue()))
+        # 主图位置换成修好的那张，补充图顺序不动
+        keys = [
+            new_key if old == key else old
+            for old in (request.session.get("pending_crops") or [])
+        ] or [new_key]
+        request.session["pending_crops"] = keys
+        try:
+            default_storage.delete(path)
+        except OSError:
+            pass
+        messages.success(request, "图片已经去手写 + 扫描增强，接着填科目和答案就行")
+        return redirect(back)
+
+    return render(
+        request,
+        "mistake_enhance.html",
+        {
+            "active_tab": "home",
+            "key": key,
+            "url": reverse("notebook:mistake_crop_photo", args=[key]),
+        },
+    )
+
+
+@login_required
 def mistake_create(request):
     """错题录入：拍照 / 相册导入 → 选科目年级 → 填答案 → 确认。"""
     profile = get_profile(request.user)
@@ -352,6 +469,7 @@ def mistake_create(request):
     locked_subject = None
     from_library = request.GET.get("from") == "library"
     crops = pending_crops(request)
+    ocr_state = ""
     if request.method == "POST":
         files = request.FILES
         # 拍照页框选好的图还没落到表单里：把它当成这次上传的图片
@@ -399,6 +517,18 @@ def mistake_create(request):
             else:
                 mistake.save()
                 form.save_tags(mistake)
+                # 框选时额外补的表格 / 图形截图，按顺序挂到这道题下面
+                for index, crop in enumerate(crops[1:]):
+                    try:
+                        with default_storage.open(f"crops/{crop['key']}.png", "rb") as fh:
+                            extra_raw = fh.read()
+                    except OSError:
+                        continue
+                    shot = MistakeShot(mistake=mistake, sort=index)
+                    shot.image.save(
+                        f"extra-{crop['key'][:8]}.png", ContentFile(extra_raw), save=False
+                    )
+                    shot.save()
                 # 录入页「+ 添加」自己写的新来源，顺手建出来挂上，下次就在列表里
                 for name in re.split(r"[，,、;；\s]+", request.POST.get("new_tags", "")):
                     name = name.strip()[:30]
@@ -437,6 +567,24 @@ def mistake_create(request):
             if any(s.pk == int(subject_id) for s in subjects):
                 initial["subject"] = int(subject_id)
                 locked_subject = int(subject_id)
+
+        # 框选时选了「提取文字」：把这一块的题目认成文字，预填进题干（用户还能改）
+        ocr_key = (request.GET.get("ocr") or "").strip()
+        if crops and _CROP_KEY_RE.match(ocr_key) and any(c["key"] == ocr_key for c in crops):
+            try:
+                with default_storage.open(f"crops/{ocr_key}.png", "rb") as fh:
+                    raw = fh.read()
+                from .ocr import read_text
+
+                text = read_text(raw)
+            except (OSError, ImportError):
+                text = ""
+            if text:
+                initial["stem"] = text[:2000]
+                ocr_state = "ok"
+            else:
+                ocr_state = "empty"
+            ocr_key = "" if text else ocr_key
         form = MistakeQuickForm(initial=initial)
 
     return render(
@@ -454,6 +602,8 @@ def mistake_create(request):
             "crops": crops,
             "tags": KnowledgeTag.objects.all(),
             "statuses": Mistake._meta.get_field("status").choices,
+            "ocr_state": ocr_state,
+            "capture_url": reverse("notebook:mistake_capture"),
         },
     )
 

@@ -176,6 +176,8 @@ def paper_to_text(title, subject_name, items, answers=None) -> str:
         text = m.stem.strip()
         if not text and m.image:
             text = "（图片题，题目见 App 里这条错题的原图）"
+        if m.shots.exists():
+            text = f"{text or '（图片题）'}（另有 {m.shots.count()} 张补充图，见 App）"
         lines.append(f"{i}. {text or '（未填写题干）'}")
         if m.source:
             lines.append(f"   （来源：{m.source}）")
@@ -195,13 +197,8 @@ def paper_to_text(title, subject_name, items, answers=None) -> str:
     return "\n".join(lines)
 
 
-def _read_image(mistake):
-    """读出题目图片并压到合适尺寸。
-
-    返回 (bytes, mime, 宽, 高)；没图、文件丢了、读不出来都返回 None，
-    导出时只是少一张图，不会把整份卷子弄挂。
-    """
-    field = getattr(mistake, "image", None)
+def _read_field(field):
+    """把 ImageField 读成 (bytes, mime, 宽, 高)，读不出返回 None。"""
     if not field:
         return None
     try:
@@ -244,6 +241,29 @@ def _read_image(mistake):
     except Exception:
         return None
     return buffer.getvalue(), "image/jpeg", width, height
+
+
+def _read_image(mistake):
+    """读出题目图片并压到合适尺寸。
+
+    返回 (bytes, mime, 宽, 高)；没图、文件丢了、读不出来都返回 None，
+    导出时只是少一张图，不会把整份卷子弄挂。
+    """
+    return _read_field(getattr(mistake, "image", None))
+
+
+def _read_shots(mistake):
+    """题干里补的表格 / 图形截图，按添加顺序返回。"""
+    out = []
+    try:
+        shots = mistake.shots.all()
+    except Exception:
+        return out
+    for shot in shots:
+        data = _read_field(shot.image)
+        if data:
+            out.append(data)
+    return out
 
 
 def _word_image_tag(data) -> str:
@@ -289,12 +309,18 @@ def paper_to_word_html(title, subject_name, items, answers=None) -> str:
         stem = m.stem.strip() or ("" if m.image else "（未填写题干）")
         picture = ""
         data = _read_image(m)
+        shots = _read_shots(m)
         if data:
             # 图和题号写在同一段里（中间用 <br>），Word 分页时才不会把图甩到下一页去；
             # 中间塞一行 6pt 的空白行，图别贴着题号
             picture = (
                 '<br><span style="font-size:6pt;line-height:6pt">&nbsp;</span><br>'
                 + _word_image_tag(data)
+            )
+        for shot in shots:
+            picture += (
+                '<br><span style="font-size:6pt;line-height:6pt">&nbsp;</span><br>'
+                + _word_image_tag(shot)
             )
         rows.append(
             f"""
@@ -402,8 +428,14 @@ def paper_to_pdf(title, subject_name, items, answers=None) -> bytes:
             ),
         ]
         data = _read_image(m)
+        shots = _read_shots(m)
         if data:
             flowable = _pdf_image(data)
+            if flowable is not None:
+                block.append(Spacer(1, 4))
+                block.append(flowable)
+        for shot in shots:
+            flowable = _pdf_image(shot)
             if flowable is not None:
                 block.append(Spacer(1, 4))
                 block.append(flowable)

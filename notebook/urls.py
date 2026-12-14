@@ -51,6 +51,16 @@ urlpatterns = [
         views.mistake_crop_photo,
         name="mistake_crop_photo",
     ),
+    path(
+        "mistakes/new/crop/<str:key>/drop/",
+        views.mistake_crop_drop,
+        name="mistake_crop_drop",
+    ),
+    path(
+        "mistakes/new/enhance/<str:key>/",
+        views.mistake_enhance,
+        name="mistake_enhance",
+    ),
     path("mistakes/<int:pk>/", views.mistake_detail, name="mistake_detail"),
     path("mistakes/<int:pk>/delete/", views.mistake_delete, name="mistake_delete"),
     path("tags/add/", views.tag_add, name="tag_add"),

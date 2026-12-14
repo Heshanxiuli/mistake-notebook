@@ -216,7 +216,19 @@
   cropBox.addEventListener("pointerup", endDrag);
   cropBox.addEventListener("pointercancel", endDrag);
 
-  /* 确认：按框选区域裁图 → 上传 → 回录入页 */
+  /* 确认：按框选区域裁图 → 上传 → 问一句「提取文字 / 清晰图片」 */
+  var sheet = document.getElementById("crop-actions");
+  var extractBtn = document.getElementById("btn-extract");
+  var clearBtn = document.getElementById("btn-clear");
+  var appendMode = root.getAttribute("data-append") === "1";
+  var ocrBase = root.getAttribute("data-ocr-base") || "/mistakes/new/";
+  var enhanceBase = root.getAttribute("data-enhance-base") || "/mistakes/new/enhance/";
+  var cropKey = "";
+
+  function joinUrl(base, query) {
+    return base + (base.indexOf("?") >= 0 ? "&" : "?") + query;
+  }
+
   confirmBtn.addEventListener("click", function () {
     if (!natural.w) return;
     var r = imageRect();
@@ -234,6 +246,7 @@
     c.toBlob(function (blob) {
       var fd = new FormData();
       fd.append("image", blob, "crop.png");
+      if (appendMode) fd.append("append", "1");
       fetch(uploadUrl, {
         method: "POST",
         headers: { "X-CSRFToken": csrfToken() },
@@ -242,14 +255,37 @@
       })
         .then(function (res) { return res.json(); })
         .then(function (data) {
+          confirmBtn.disabled = false;
           if (!data.ok) throw new Error(data.error || "上传失败");
-          location.href = nextUrl;
+          cropKey = data.key;
+          if (appendMode) {
+            // 加补充图：不用再选，直接回录入页
+            location.href = nextUrl;
+            return;
+          }
+          sheet.hidden = false;
         })
         .catch(function (err) {
           confirmBtn.disabled = false;
           window.alert(err.message);
         });
     }, "image/png");
+  });
+
+  extractBtn.addEventListener("click", function () {
+    if (!cropKey) return;
+    location.href = joinUrl(nextUrl, "ocr=" + encodeURIComponent(cropKey));
+  });
+
+  clearBtn.addEventListener("click", function () {
+    if (!cropKey) return;
+    location.href = enhanceBase + encodeURIComponent(cropKey) + "/";
+  });
+
+  Array.prototype.forEach.call(sheet.querySelectorAll("[data-close]"), function (btn) {
+    btn.addEventListener("click", function () {
+      sheet.hidden = true;
+    });
   });
 
   window.addEventListener("resize", function () {

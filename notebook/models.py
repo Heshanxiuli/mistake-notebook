@@ -195,6 +195,32 @@ class Mistake(models.Model):
         return text if len(text) <= 60 else text[:60] + "……"
 
 
+class MistakeShot(models.Model):
+    """题干里补的表格 / 图形截图。
+
+    OCR 只认得出文字，表格和几何图形认不出来，录题时可以再拍几张挂在这道题下面，
+    打印和导出时跟原图一起排进去。
+    """
+
+    mistake = models.ForeignKey(
+        Mistake,
+        verbose_name="所属错题",
+        on_delete=models.CASCADE,
+        related_name="shots",
+    )
+    image = models.ImageField("补充图片", upload_to="mistakes/%Y/%m/")
+    sort = models.PositiveSmallIntegerField("顺序", default=0)
+    created_at = models.DateTimeField("添加时间", auto_now_add=True)
+
+    class Meta:
+        verbose_name = "题干补充图"
+        verbose_name_plural = "题干补充图"
+        ordering = ["sort", "id"]
+
+    def __str__(self):
+        return f"{self.mistake_id} 的第 {self.sort + 1} 张补充图"
+
+
 class Chapter(models.Model):
     """教材章节：按「科目 + 教材版本 + 年级」分层，含知识点讲解与随堂习题。
 

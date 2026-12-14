@@ -513,6 +513,155 @@ class UploadAndCrudTests(BaseSetUp):
         self.assertTrue(mistake.image)
         self.assertEqual(self.client.session.get("pending_crops"), [])
 
+    def test_crop_confirm_offers_extract_and_clear(self):
+        """框好之后弹两个选项：提取文字 / 清晰图片。"""
+        self.login()
+        page = self.client.get(reverse("notebook:mistake_capture")).content.decode()
+        self.assertIn('id="btn-extract"', page)
+        self.assertIn('id="btn-clear"', page)
+        self.assertIn("提取文字", page)
+        self.assertIn("清晰图片", page)
+        self.assertIn('id="crop-actions"', page)
+
+        from django.contrib.staticfiles import finders
+
+        js = open(finders.find("js/capture.js"), encoding="utf-8").read()
+        self.assertIn("ocr=", js)
+        self.assertIn("enhance/", js)
+
+    def test_extract_text_fills_stem(self):
+        """选「提取文字」：回到录入页，题干已经按图上的字填好。"""
+        self.login()
+        data = self.client.post(
+            reverse("notebook:mistake_capture_upload"),
+            {"image": SimpleUploadedFile("crop.png", PNG_1PX, content_type="image/png")},
+        ).json()
+        with mock.patch(
+            "notebook.ocr.read_text", return_value="一个圆的直径是 8 厘米，周长是多少？"
+        ):
+            page = self.client.get(
+                reverse("notebook:mistake_create"), {"ocr": data["key"]}
+            ).content.decode()
+        self.assertIn("一个圆的直径是 8 厘米，周长是多少？", page)
+        self.assertIn("题干已经按图上的文字填好了", page)
+
+    def test_extract_text_says_so_when_nothing_recognised(self):
+        self.login()
+        data = self.client.post(
+            reverse("notebook:mistake_capture_upload"),
+            {"image": SimpleUploadedFile("crop.png", PNG_1PX, content_type="image/png")},
+        ).json()
+        with mock.patch("notebook.ocr.read_text", return_value=""):
+            page = self.client.get(
+                reverse("notebook:mistake_create"), {"ocr": data["key"]}
+            ).content.decode()
+        self.assertIn("没认出文字", page)
+
+    def test_clear_image_page_replaces_crop(self):
+        """选「清晰图片」：去手写 + 扫描增强，修完直接回录入页，不带题干。"""
+        self.login()
+        data = self.client.post(
+            reverse("notebook:mistake_capture_upload"),
+            {"image": SimpleUploadedFile("crop.png", PNG_1PX, content_type="image/png")},
+        ).json()
+        key = data["key"]
+
+        page = self.client.get(reverse("notebook:mistake_enhance", args=[key]))
+        self.assertEqual(page.status_code, 200)
+        self.assertContains(page, "去手写笔迹")
+        self.assertContains(page, "高清扫描")
+
+        resp = self.client.post(
+            reverse("notebook:mistake_enhance", args=[key]),
+            {"brightness": "1.1", "contrast": "1.8", "drop_ink": "1", "sharpen": "1", "hd": "1"},
+        )
+        self.assertEqual(resp.status_code, 302)
+        self.assertEqual(resp.url, reverse("notebook:mistake_create"))
+        keys = self.client.session.get("pending_crops")
+        self.assertEqual(len(keys), 1)
+        self.assertNotEqual(keys[0], key)
+
+        entry = self.client.get(reverse("notebook:mistake_create")).content.decode()
+        self.assertIn('class="shot-full"', entry)
+        self.assertNotIn("题干已经按图上的文字填好了", entry)
+
+    def test_extra_shot_saved_and_printed(self):
+        """「+」补拍表格：裁剪图追加到列表，录入后挂成题干补图，导出时一起带上。"""
+        self.login()
+        first = self.client.post(
+            reverse("notebook:mistake_capture_upload"),
+            {"image": SimpleUploadedFile("crop.png", PNG_1PX, content_type="image/png")},
+        ).json()
+        second = self.client.post(
+            reverse("notebook:mistake_capture_upload"),
+            {
+                "image": SimpleUploadedFile("extra.png", PNG_1PX, content_type="image/png"),
+                "append": "1",
+            },
+        ).json()
+        self.assertEqual(len(self.client.session.get("pending_crops")), 2)
+
+        entry = self.client.get(reverse("notebook:mistake_create")).content.decode()
+        self.assertIn("题干补图 1 张", entry)
+        self.assertIn("stem-add", entry)
+
+        self.client.post(
+            reverse("notebook:mistake_create"),
+            {"subject": self.subject.pk, "stem": "带表格的题"},
+            follow=True,
+        )
+        mistake = Mistake.objects.latest("id")
+        self.assertEqual(mistake.shots.count(), 1)
+
+        page = self.client.get(reverse("notebook:mistake_detail", args=[mistake.pk]))
+        self.assertContains(page, mistake.shots.first().image.url)
+
+        self.client.post(reverse("notebook:paper_create"), {"ids": [mistake.pk]})
+        paper = Paper.objects.latest("id")
+        preview = self.client.get(reverse("notebook:paper_print", args=[paper.pk]))
+        self.assertContains(preview, mistake.shots.first().image.url)
+
+        word = self.client.get(reverse("notebook:paper_export", args=[paper.pk]) + "?format=word")
+        self.assertEqual(word.content.decode("utf-8").count("data:image/jpeg;base64,"), 2)
+        txt = self.client.get(reverse("notebook:paper_export", args=[paper.pk]) + "?format=txt")
+        self.assertIn("补充图", txt.content.decode("utf-8"))
+
+    def test_extra_crop_can_be_removed(self):
+        self.login()
+        self.client.post(
+            reverse("notebook:mistake_capture_upload"),
+            {"image": SimpleUploadedFile("crop.png", PNG_1PX, content_type="image/png")},
+        )
+        extra = self.client.post(
+            reverse("notebook:mistake_capture_upload"),
+            {
+                "image": SimpleUploadedFile("extra.png", PNG_1PX, content_type="image/png"),
+                "append": "1",
+            },
+        ).json()
+        self.client.post(reverse("notebook:mistake_crop_drop", args=[extra["key"]]))
+        self.assertEqual(len(self.client.session.get("pending_crops")), 1)
+
+    def test_extra_shot_delete_is_not_a_nested_form(self):
+        """补充图的删除按钮走 AJAX，页面里不能出现套娃 form（浏览器会吃掉内层 form）。"""
+        self.login()
+        self.client.post(
+            reverse("notebook:mistake_capture_upload"),
+            {"image": SimpleUploadedFile("crop.png", PNG_1PX, content_type="image/png")},
+        )
+        self.client.post(
+            reverse("notebook:mistake_capture_upload"),
+            {
+                "image": SimpleUploadedFile("extra.png", PNG_1PX, content_type="image/png"),
+                "append": "1",
+            },
+        )
+        entry = self.client.get(reverse("notebook:mistake_create")).content.decode()
+        self.assertIn('class="shot-extra-item"', entry)
+        self.assertIn("data-drop-url=", entry)
+        self.assertNotIn('<form method="post" action="/mistakes/new/crop/', entry)
+        self.assertEqual(entry.count("<form"), 1)
+
     def test_entry_page_has_optional_source_and_status(self):
         """录入页有「错题来源」「掌握程度」两个选填板块。"""
         self.login()

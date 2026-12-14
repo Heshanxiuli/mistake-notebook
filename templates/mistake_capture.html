@@ -16,7 +16,10 @@
 {% block content %}
 <main class="capture-screen" id="capture-screen"
       data-upload-url="{% url 'notebook:mistake_capture_upload' %}"
-      data-next-url="{{ next_url }}">
+      data-next-url="{{ next_url }}"
+      data-append="{{ append|yesno:'1,' }}"
+      data-ocr-base="{% url 'notebook:mistake_create' %}"
+      data-enhance-base="/mistakes/new/enhance/">
   <section class="cam-stage" id="cam-stage">
     <video id="cam-video" playsinline autoplay muted></video>
     <img id="cam-photo" alt="待框选的错题照片" hidden>
@@ -58,6 +61,32 @@
       <svg class="ico"><use href="#i-export"/></svg>
       右转
     </button>
+  </div>
+
+  <!-- 框好之后先问一句：要文字还是要干净的图 -->
+  <div class="dialog" id="crop-actions" hidden>
+    <div class="dialog-card">
+      <h3 class="dialog-title">框选好了，下一步</h3>
+      <p class="dialog-hint" style="margin-top:2px;">两个都能用，选错了可以回来重选</p>
+
+      <button class="answer-option" type="button" id="btn-extract">
+        <span class="answer-option-text">
+          <b>提取文字</b>
+          <small>把这一块上的题目认成文字，直接填进录入页的题干，认错的还能改</small>
+        </span>
+        <svg class="ico"><use href="#i-next"/></svg>
+      </button>
+      <button class="answer-option" type="button" id="btn-clear">
+        <span class="answer-option-text">
+          <b>清晰图片</b>
+          <small>去手写彩色笔迹 + 扫描增强，只把图修干净，不自动提题干</small>
+        </span>
+        <svg class="ico"><use href="#i-next"/></svg>
+      </button>
+      <div class="dialog-actions">
+        <button class="btn btn-ghost" type="button" data-close>取消</button>
+      </div>
+    </div>
   </div>
 </main>
 <script src="{% static 'js/capture.js' %}?v={{ static_ver }}"></script>

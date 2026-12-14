@@ -37,6 +37,25 @@
 
     {% if crops %}
       <img class="shot-full" src="{{ crops.0.url }}" alt="已框选的错题">
+      {% if crops|length > 1 %}
+        <div class="shot-extra" id="shot-extra">
+          <p class="shot-extra-label">题干补图 {{ crops|length|add:"-1" }} 张（表格 / 图形）</p>
+          <div class="shot-extra-row">
+            {% for crop in crops %}
+              {% if not forloop.first %}
+                <div class="shot-extra-item"
+                     data-drop-url="{% url 'notebook:mistake_crop_drop' crop.key %}">
+                  <img src="{{ crop.url }}" alt="补充图">
+                  <button type="button" class="shot-extra-del"
+                          aria-label="删掉这张补充图">
+                    <svg class="ico"><use href="#i-minus"/></svg>
+                  </button>
+                </div>
+              {% endif %}
+            {% endfor %}
+          </div>
+        </div>
+      {% endif %}
     {% else %}
       <a class="upload-box"
          href="{% url 'notebook:mistake_capture' %}?next={{ request.get_full_path|urlencode }}">
@@ -157,11 +176,34 @@
       三档不够用就自己写一个，最多 12 个字；自己写的也能双击改名
     </p>
 
+    {% if ocr_state == 'ok' %}
+      <p class="quick-tip">
+        <svg class="ico"><use href="#i-sparkle"/></svg>
+        题干已经按图上的文字填好了，认错、漏字的地方直接在这里改
+      </p>
+    {% elif ocr_state == 'empty' %}
+      <p class="quick-tip">
+        <svg class="ico"><use href="#i-info"/></svg>
+        这块图没认出文字来，手敲一下题干，或者退回上一步换张清楚的
+      </p>
+    {% endif %}
+
     <div class="detail-label">
       题干与答案
       <span class="label-pill" style="font-size:11px;padding:4px 10px;">{{ grade }}</span>
     </div>
-    {{ form.stem }}
+    <div class="stem-wrap">
+      {{ form.stem }}
+      <a class="stem-add"
+         href="{% url 'notebook:mistake_capture' %}?next={{ request.get_full_path|urlencode }}&amp;append=1"
+         title="题干里的表格 / 图形没被提取出来？再拍一张补上">
+        <svg class="ico"><use href="#i-plus"/></svg>
+      </a>
+    </div>
+    <p class="quick-tip" style="margin-top:2px;">
+      <svg class="ico"><use href="#i-info"/></svg>
+      OCR 只认文字；题干里的表格、图形点右下角「+」再拍一张，打印时跟题目一起带上
+    </p>
     <div style="height:10px"></div>
     {{ form.answer }}
 
@@ -179,6 +221,83 @@
     </button>
   </div>
 {% endif %}
+
+<script>
+(function () {
+  // 点「+」去补拍表格时页面会整页跳走，先把已经填好的题干、答案存一份，回来再填回去
+  var stem = document.getElementById("id_stem");
+  var answer = document.getElementById("id_answer");
+  var add = document.querySelector(".stem-add");
+  var key = "mistake-draft";
+
+  function saveDraft() {
+    if (!stem) return;
+    try {
+      sessionStorage.setItem(
+        key,
+        JSON.stringify({ stem: stem.value, answer: answer ? answer.value : "" })
+      );
+    } catch (err) {}
+  }
+
+  try {
+    var saved = sessionStorage.getItem(key);
+    if (saved) {
+      var draft = JSON.parse(saved);
+      if (stem && draft.stem) stem.value = draft.stem;
+      if (answer && draft.answer) answer.value = draft.answer;
+      sessionStorage.removeItem(key);
+    }
+  } catch (err) {}
+
+  if (add && stem) {
+    add.addEventListener("click", saveDraft);
+  }
+
+  var form = document.getElementById("create-form");
+  if (form) {
+    form.addEventListener("submit", function () {
+      try { sessionStorage.removeItem(key); } catch (err) {}
+    });
+  }
+
+  // 删一张补充图：整页不动，删掉小图再重算张数
+  function refreshShotLabel() {
+    var row = document.querySelector(".shot-extra-row");
+    var box = document.getElementById("shot-extra");
+    var label = document.querySelector(".shot-extra-label");
+    var n = row ? row.querySelectorAll(".shot-extra-item").length : 0;
+    if (!n) {
+      if (box) box.style.display = "none";
+      return;
+    }
+    if (label) label.textContent = "题干补图 " + n + " 张（表格 / 图形）";
+  }
+
+  Array.prototype.forEach.call(
+    document.querySelectorAll(".shot-extra-del"),
+    function (btn) {
+      btn.addEventListener("click", function () {
+        var item = btn.closest(".shot-extra-item");
+        var url = item && item.getAttribute("data-drop-url");
+        if (!url) return;
+        var token = form ? form.querySelector('input[name="csrfmiddlewaretoken"]') : null;
+        fetch(url, {
+          method: "POST",
+          credentials: "same-origin",
+          headers: {
+            "X-CSRFToken": token ? token.value : "",
+            "X-Requested-With": "XMLHttpRequest"
+          }
+        })
+          .then(function (r) { if (!r.ok) throw r.status; return r.json(); })
+          .then(function () { item.remove(); refreshShotLabel(); })
+          .catch(function () { window.alert("这张图没删掉，刷新一下再试"); });
+      });
+    }
+  );
+})();
+</script>
 {% endblock %}
 
 {% block tabbar %}{% endblock %}

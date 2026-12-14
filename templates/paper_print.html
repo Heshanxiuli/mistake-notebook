@@ -45,6 +45,7 @@
     <div class="sheet-item" id="q-{{ item.no }}">
       <span class="no">{{ item.no }}.</span>{{ item.stem }}
       {% if item.image %}<br><img src="{{ item.image.url }}" alt="第 {{ item.no }} 题">{% endif %}
+      {% for shot in item.shots.all %}<br><img src="{{ shot.image.url }}" alt="第 {{ item.no }} 题的补充图">{% endfor %}
     </div>
   {% empty %}
     <p class="small muted" style="text-align:center;padding:60px 0;">这份试卷还没有题目</p>
