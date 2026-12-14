@@ -7,15 +7,35 @@
 4. 导出纯文本（.txt，方便粘贴到其他软件）
 """
 
+import base64
 from io import BytesIO
 
 from django.utils import timezone
+from PIL import Image as PILImage
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.cidfonts import UnicodeCIDFont
-from reportlab.platypus import PageBreak, Paragraph, SimpleDocTemplate, Spacer
+from reportlab.platypus import (
+    Image as RLImage,
+    KeepTogether,
+    PageBreak,
+    Paragraph,
+    SimpleDocTemplate,
+    Spacer,
+)
+
+# 图片题导出：长边压到这个像素，再按 JPEG 质量 86 存，避免相册原图撑爆文件
+IMAGE_MAX_PX = 1600
+IMAGE_QUALITY = 86
+
+# PDF 正文可用宽度、单张图最大高度（pt）
+PDF_CONTENT_W = A4[0] - 36 * mm
+PDF_MAX_IMG_H = 360
+# Word（HTML 版 .doc）正文宽度按 96dpi 折算成 px，单张图高度也封顶，免得整页放不下
+WORD_CONTENT_PX = 600
+WORD_MAX_IMG_PX = 760
 
 # 题型关键词：命中即归到对应题型，都没有就归「解答题」
 TYPE_RULES = [
@@ -120,7 +140,10 @@ def paper_to_text(title, subject_name, items) -> str:
         "",
     ]
     for i, m in enumerate(items, start=1):
-        lines.append(f"{i}. {m.stem.strip()}")
+        text = m.stem.strip()
+        if not text and m.image:
+            text = "（图片题，题目见 App 里这条错题的原图）"
+        lines.append(f"{i}. {text or '（未填写题干）'}")
         if m.source:
             lines.append(f"   （来源：{m.source}）")
         lines.append("")
@@ -136,14 +159,107 @@ def paper_to_text(title, subject_name, items) -> str:
     return "\n".join(lines)
 
 
+def _read_image(mistake):
+    """读出题目图片并压到合适尺寸。
+
+    返回 (bytes, mime, 宽, 高)；没图、文件丢了、读不出来都返回 None，
+    导出时只是少一张图，不会把整份卷子弄挂。
+    """
+    field = getattr(mistake, "image", None)
+    if not field:
+        return None
+    try:
+        field.open("rb")
+        raw = field.read()
+    except (FileNotFoundError, OSError, ValueError):
+        return None
+    finally:
+        try:
+            field.close()
+        except Exception:
+            pass
+    if not raw:
+        return None
+
+    try:
+        source = PILImage.open(BytesIO(raw))
+        source.load()
+    except Exception:
+        return None
+
+    width, height = source.size
+    if max(width, height) > IMAGE_MAX_PX:
+        ratio = IMAGE_MAX_PX / float(max(width, height))
+        width, height = max(1, int(width * ratio)), max(1, int(height * ratio))
+        source = source.resize((width, height), PILImage.LANCZOS)
+
+    # 统一转成白底 RGB 再存 JPEG：带透明通道的 PNG 直接进 PDF/Word 会出问题
+    if source.mode in ("RGBA", "LA", "P"):
+        source = source.convert("RGBA")
+        canvas = PILImage.new("RGB", source.size, "#ffffff")
+        canvas.paste(source, mask=source.split()[-1])
+        source = canvas
+    elif source.mode != "RGB":
+        source = source.convert("RGB")
+
+    buffer = BytesIO()
+    try:
+        source.save(buffer, format="JPEG", quality=IMAGE_QUALITY, optimize=True)
+    except Exception:
+        return None
+    return buffer.getvalue(), "image/jpeg", width, height
+
+
+def _word_image_tag(data) -> str:
+    """Word（HTML 版 .doc）里的内嵌图：base64 直接塞进文件，换台电脑也不会掉图。"""
+    raw, mime, width, height = data
+    scale = min(1.0, WORD_CONTENT_PX / float(width), WORD_MAX_IMG_PX / float(height))
+    width, height = max(1, int(width * scale)), max(1, int(height * scale))
+    payload = base64.b64encode(raw).decode("ascii")
+    return (
+        f'<img src="data:{mime};base64,{payload}" '
+        f'width="{width}" height="{height}" vspace="6" '
+        f'style="margin-top:6px" alt="题目图片">'
+    )
+
+
+def _pdf_image(data) -> RLImage | None:
+    """PDF 里的题目图片：按正文宽度等比缩放，太高的再压一档。"""
+    raw, _mime, width, height = data
+    try:
+        flowable = RLImage(BytesIO(raw))
+    except Exception:
+        return None
+    draw_w, draw_h = float(width), float(height)
+    if draw_w > PDF_CONTENT_W:
+        draw_h *= PDF_CONTENT_W / draw_w
+        draw_w = PDF_CONTENT_W
+    if draw_h > PDF_MAX_IMG_H:
+        draw_w *= PDF_MAX_IMG_H / draw_h
+        draw_h = PDF_MAX_IMG_H
+    flowable.drawWidth, flowable.drawHeight = draw_w, draw_h
+    return flowable
+
+
 def paper_to_word_html(title, subject_name, items) -> str:
-    """生成 Word 可识别的 HTML（.doc）。"""
+    """生成 Word 可识别的 HTML（.doc），图片题把原图 base64 内嵌进去。"""
     items = list(items)
     rows = []
     for i, m in enumerate(items, start=1):
+        # 纯图片题：号码后面直接放图，不再插一句「题目见下图」
+        stem = m.stem.strip() or ("" if m.image else "（未填写题干）")
+        picture = ""
+        data = _read_image(m)
+        if data:
+            # 图和题号写在同一段里（中间用 <br>），Word 分页时才不会把图甩到下一页去；
+            # 中间塞一行 6pt 的空白行，图别贴着题号
+            picture = (
+                '<br><span style="font-size:6pt;line-height:6pt">&nbsp;</span><br>'
+                + _word_image_tag(data)
+            )
         rows.append(
             f"""
-            <p class="q"><b>{i}.</b> {m.stem.strip()}</p>
+            <p class="q"><b>{i}.</b> {stem}{picture}</p>
             <p class="meta">科目：{m.subject.name}　难度：{'★' * m.difficulty}　
             来源：{m.source or '—'}　错误次数：{m.wrong_count}</p>
             <p class="blank">&nbsp;</p>
@@ -219,14 +335,24 @@ def paper_to_pdf(title, subject_name, items) -> bytes:
         Paragraph("一、题目", part),
     ]
     for i, m in enumerate(items, start=1):
-        story.append(Paragraph(f"{i}. {m.stem.strip()}", base))
-        story.append(
+        # 纯图片题：号码后面直接放图，不再插一句「题目见下图」
+        stem = m.stem.strip() or ("" if m.image else "（未填写题干）")
+        block = [
+            Paragraph(f"{i}. {stem}".strip(), base),
             Paragraph(
                 f"科目：{m.subject.name}　难度：{'★' * m.difficulty}　来源：{m.source or '—'}",
                 meta,
-            )
-        )
-        story.append(Spacer(1, 14))
+            ),
+        ]
+        data = _read_image(m)
+        if data:
+            flowable = _pdf_image(data)
+            if flowable is not None:
+                block.append(Spacer(1, 4))
+                block.append(flowable)
+        block.append(Spacer(1, 14))
+        # 题干、备注、图片别被分页拆到两页
+        story.append(KeepTogether(block))
 
     story.append(PageBreak())
     story.append(Paragraph("二、参考答案与解析", part))

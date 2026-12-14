@@ -855,6 +855,24 @@ class PaperExportTests(BaseSetUp):
         paper.refresh_from_db()
         self.assertEqual(paper.export_count, 2)
 
+    def test_export_keeps_question_image(self):
+        """图片题导出后图片要跟着走：Word 内嵌 base64，PDF 里有图片对象。"""
+        self.login()
+        shot = SimpleUploadedFile("q.png", PNG_1PX, content_type="image/png")
+        m = self.make_mistake(stem="", image=shot)
+        self.client.post(reverse("notebook:paper_create"), {"ids": [m.pk]})
+        paper = Paper.objects.get()
+
+        word = self.client.get(reverse("notebook:paper_export", args=[paper.pk]) + "?format=word")
+        self.assertIn("data:image/jpeg;base64,", word.content.decode("utf-8"))
+
+        pdf = self.client.get(reverse("notebook:paper_export", args=[paper.pk]) + "?format=pdf")
+        self.assertEqual(pdf.status_code, 200)
+        self.assertIn(b"/Image", pdf.content)
+
+        txt = self.client.get(reverse("notebook:paper_export", args=[paper.pk]) + "?format=txt")
+        self.assertIn("图片题", txt.content.decode("utf-8"))
+
     def test_paper_create_without_ids_warns(self):
         self.login()
         resp = self.client.post(reverse("notebook:paper_create"), {}, follow=True)
