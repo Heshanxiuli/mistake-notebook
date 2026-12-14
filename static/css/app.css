@@ -1496,6 +1496,18 @@ body.is-sorting .num-chip { cursor: grabbing; }
 .folder-new .input { flex: 1; min-width: 0; }
 .folder-new .btn { flex: 0 0 auto; }
 
+/* 文件夹详情：标题 + 份数 + 搜索这一整块钉在顶部，只有下面的列表滚动 */
+.folder-sticky {
+  position: sticky;
+  top: 0;
+  z-index: 26;
+  margin: 0 -18px;
+  padding: 0 18px 4px;
+  background: linear-gradient(180deg, #ffffff 0%, #ffffff 74%, #fdfcff 100%);
+  box-shadow: 0 10px 16px -14px rgba(64, 36, 120, .26);
+}
+.folder-sticky .appbar { padding: 20px 0 10px; }
+
 /* 文件夹详情：搜索框 + 批量删除入口 */
 .folder-tools { display: flex; align-items: center; gap: 9px; margin-top: 4px; }
 .folder-tools .trace-search { flex: 1; min-width: 0; margin: 0; }

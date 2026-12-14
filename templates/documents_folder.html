@@ -2,32 +2,34 @@
 {% block bodyclass %}no-tabbar{% endblock %}
 {% block title %}{{ folder.name }} · 文档{% endblock %}
 
-{% block header %}
-<header class="appbar">
-  <a class="appbar-action" href="{% url 'notebook:documents' %}" aria-label="返回">
-    <svg class="ico"><use href="#i-back"/></svg>
-  </a>
-  <h2 class="appbar-title">{{ folder.name }}</h2>
-  <span class="appbar-action"></span>
-</header>
-{% endblock %}
+{% block header %}{% endblock %}
 
 {% block content %}
-<div class="section-head" style="margin:2px 0 14px;">
-  <span class="label-pill">{% if folder.is_paper %}{{ paper_total }} 份试卷{% else %}{{ doc_count }} 个文档{% endif %}</span>
-  <span class="section-more">
-    {% if folder.is_paper %}选题组卷生成的练习卷都收在这里{% elif folder.is_default %}导出没选文件夹的都会自动放这里{% else %}导出的文档都在这个文件夹{% endif %}
-  </span>
-</div>
+<div class="folder-sticky">
+  <header class="appbar">
+    <a class="appbar-action" href="{% url 'notebook:documents' %}" aria-label="返回">
+      <svg class="ico"><use href="#i-back"/></svg>
+    </a>
+    <h2 class="appbar-title">{{ folder.name }}</h2>
+    <span class="appbar-action"></span>
+  </header>
 
-<div class="folder-tools">
-  <button type="button" class="folder-batch-btn" id="folder-batch-toggle" aria-label="批量删除" title="批量删除">
-    <svg class="ico"><use href="#i-trash"/></svg>
-  </button>
-  <form class="trace-search" method="get">
-    <input class="input" type="search" name="q" value="{{ q }}" placeholder="搜这个文件夹里的名字、科目">
-    <button class="btn btn-primary" type="submit">搜索</button>
-  </form>
+  <div class="section-head" style="margin:2px 0 14px;">
+    <span class="label-pill">{% if folder.is_paper %}{{ paper_total }} 份试卷{% else %}{{ doc_count }} 个文档{% endif %}</span>
+    <span class="section-more">
+      {% if folder.is_paper %}选题组卷生成的练习卷都收在这里{% elif folder.is_default %}导出没选文件夹的都会自动放这里{% else %}导出的文档都在这个文件夹{% endif %}
+    </span>
+  </div>
+
+  <div class="folder-tools">
+    <button type="button" class="folder-batch-btn" id="folder-batch-toggle" aria-label="批量删除" title="批量删除">
+      <svg class="ico"><use href="#i-trash"/></svg>
+    </button>
+    <form class="trace-search" method="get">
+      <input class="input" type="search" name="q" value="{{ q }}" placeholder="搜这个文件夹里的名字、科目">
+      <button class="btn btn-primary" type="submit">搜索</button>
+    </form>
+  </div>
 </div>
 
 <form id="folder-clear-form" method="post" action="{% url 'notebook:folder_clear' folder.pk %}" hidden
