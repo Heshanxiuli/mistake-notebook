@@ -15,34 +15,51 @@
 {% block content %}
 <main class="enhance-screen" id="enhance-screen">
   <div class="enhance-stage">
-    <img id="enhance-preview" src="{{ url }}" alt="待修的题目图片"
-         style="filter: brightness(1.06) contrast(1.5);">
+    <canvas id="paint-canvas" aria-label="涂抹修改图片"></canvas>
   </div>
 
   <p class="quick-tip">
-    <svg class="ico"><use href="#i-sparkle"/></svg>
-    去手写 = 把红笔、蓝笔、荧光笔这些彩色笔迹刷成纸白，黑色印刷字保留
+    <svg class="ico"><use href="#i-info"/></svg>
+    想擦掉哪一笔就直接在图上按住拖，笔刷是纸白的，盖住就行；涂错了能撤销
   </p>
+
+  <div class="paint-bar">
+    <svg class="ico"><use href="#i-edit"/></svg>
+    <input class="brush" type="range" id="brush-size" min="8" max="80" step="2" value="26"
+           aria-label="笔刷大小">
+    <button class="paint-btn" type="button" id="paint-undo">撤销</button>
+    <button class="paint-btn" type="button" id="paint-clear">清空</button>
+  </div>
 
   <form method="post" id="enhance-form">
     {% csrf_token %}
+    <input type="hidden" name="painted" id="painted" value="">
     <div class="enhance-opts">
       <label class="enhance-switch">
-        <input type="checkbox" name="drop_ink" value="1" checked data-preview="ink">
-        <span>去手写笔迹</span>
-        <small>彩色笔迹直接清掉</small>
+        <input type="checkbox" name="deskew" value="1" checked>
+        <span>自动摆正</span>
+        <small>拍歪了先扶正再增强</small>
       </label>
       <label class="enhance-switch">
-        <input type="checkbox" name="sharpen" value="1" checked data-preview="sharpen">
+        <input type="checkbox" name="hd" value="1" checked>
+        <span>高清扫描</span>
+        <small>放大 1.5 倍，打印不糊</small>
+      </label>
+      <label class="enhance-switch">
+        <input type="checkbox" name="sharpen" value="1" checked>
         <span>文字锐化</span>
         <small>笔画边缘更利落</small>
       </label>
       <label class="enhance-switch">
-        <input type="checkbox" name="hd" value="1" checked data-preview="hd">
-        <span>高清扫描</span>
-        <small>放大 1.5 倍，打印不糊</small>
+        <input type="checkbox" name="drop_ink" value="1">
+        <span>自动去彩色笔迹</span>
+        <small>红蓝笔一刀切，容易误伤，默认关</small>
       </label>
     </div>
+
+    <div class="detail-label">手动摆正角度 <span class="small muted">（0 就是自动判断）</span></div>
+    <input class="enhance-range" type="range" name="angle" min="-10" max="10"
+           step="0.5" value="0" id="range-angle">
 
     <div class="detail-label">提亮纸面</div>
     <input class="enhance-range" type="range" name="brightness" min="0.9" max="1.3"
@@ -52,7 +69,7 @@
            step="0.05" value="1.5" id="range-contrast">
 
     <p class="small muted" style="margin:10px 0 0;text-align:center;">
-      上面是近似预览，点「确认」后按真实参数重画一遍
+      图上看到的是涂抹效果；提亮、摆正这些点「确认」后按真实参数再画一遍
     </p>
   </form>
 
@@ -67,23 +84,127 @@
 
 <script>
 (function () {
-  var img = document.getElementById("enhance-preview");
+  var canvas = document.getElementById("paint-canvas");
+  if (!canvas) return;
+  var ctx = canvas.getContext("2d");
+  var brush = document.getElementById("brush-size");
+  var undo = document.getElementById("paint-undo");
+  var clear = document.getElementById("paint-clear");
   var brightness = document.getElementById("range-brightness");
   var contrast = document.getElementById("range-contrast");
-  var ink = document.querySelector('[data-preview="ink"]');
-  var sharp = document.querySelector('[data-preview="sharpen"]');
+  var form = document.getElementById("enhance-form");
+  var painted = document.getElementById("painted");
 
-  function paint() {
-    // 去手写用去饱和近似；锐化浏览器里做不了，只能靠对比度稍微模拟
-    var parts = ["brightness(" + brightness.value + ")", "contrast(" + contrast.value + ")"];
-    if (ink.checked) parts.push("saturate(0.25)");
-    if (sharp.checked) parts.push("contrast(" + (parseFloat(contrast.value) + 0.1) + ")");
-    img.style.filter = parts.join(" ");
+  var strokes = [];
+  var drawing = false;
+  var current = null;
+  var base = new Image();
+
+  base.onload = function () {
+    // 上限 1800px：够打印，又不至于把 canvas 的 dataURL 撑成好几兆
+    var limit = 1800;
+    var scale = Math.min(1, limit / Math.max(base.naturalWidth, base.naturalHeight));
+    canvas.width = Math.round(base.naturalWidth * scale);
+    canvas.height = Math.round(base.naturalHeight * scale);
+    redraw();
+  };
+  base.src = "{{ url|escapejs }}";
+
+  function redraw() {
+    if (!canvas.width) return;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(base, 0, 0, canvas.width, canvas.height);
+    strokes.forEach(drawStroke);
   }
-  brightness.addEventListener("input", paint);
-  contrast.addEventListener("input", paint);
-  ink.addEventListener("change", paint);
-  sharp.addEventListener("change", paint);
+
+  function drawStroke(stroke) {
+    if (!stroke.points.length) return;
+    ctx.strokeStyle = "#ffffff";
+    ctx.fillStyle = "#ffffff";
+    ctx.lineWidth = stroke.size;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.beginPath();
+    ctx.moveTo(stroke.points[0][0], stroke.points[0][1]);
+    for (var i = 1; i < stroke.points.length; i += 1) {
+      ctx.lineTo(stroke.points[i][0], stroke.points[i][1]);
+    }
+    if (stroke.points.length === 1) {
+      ctx.arc(stroke.points[0][0], stroke.points[0][1], stroke.size / 2, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      ctx.stroke();
+    }
+  }
+
+  function toCanvas(event) {
+    var rect = canvas.getBoundingClientRect();
+    return [
+      (event.clientX - rect.left) * canvas.width / rect.width,
+      (event.clientY - rect.top) * canvas.height / rect.height
+    ];
+  }
+
+  function brushSize() {
+    var rect = canvas.getBoundingClientRect();
+    return parseFloat(brush.value) * (rect.width ? canvas.width / rect.width : 1);
+  }
+
+  canvas.addEventListener("pointerdown", function (event) {
+    if (!canvas.width) return;
+    event.preventDefault();
+    canvas.setPointerCapture(event.pointerId);
+    drawing = true;
+    current = { size: brushSize(), points: [toCanvas(event)] };
+    strokes.push(current);
+    drawStroke(current);
+  });
+
+  canvas.addEventListener("pointermove", function (event) {
+    if (!drawing || !current) return;
+    event.preventDefault();
+    var point = toCanvas(event);
+    var last = current.points[current.points.length - 1];
+    current.points.push(point);
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = current.size;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.beginPath();
+    ctx.moveTo(last[0], last[1]);
+    ctx.lineTo(point[0], point[1]);
+    ctx.stroke();
+  });
+
+  function stop() {
+    drawing = false;
+    current = null;
+  }
+  canvas.addEventListener("pointerup", stop);
+  canvas.addEventListener("pointercancel", stop);
+  canvas.addEventListener("pointerleave", function () { if (drawing) stop(); });
+
+  undo.addEventListener("click", function () {
+    strokes.pop();
+    redraw();
+  });
+  clear.addEventListener("click", function () {
+    strokes = [];
+    redraw();
+  });
+
+  function preview() {
+    canvas.style.filter =
+      "brightness(" + brightness.value + ") contrast(" + contrast.value + ")";
+  }
+  brightness.addEventListener("input", preview);
+  contrast.addEventListener("input", preview);
+  preview();
+
+  form.addEventListener("submit", function () {
+    // 涂过才把画布交上去；没涂就还是原图 + 服务器上的增强
+    painted.value = strokes.length ? canvas.toDataURL("image/jpeg", 0.92) : "";
+  });
 })();
 </script>
 {% endblock %}

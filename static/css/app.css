@@ -2077,6 +2077,23 @@ select.input:invalid { color: #b6abc9; }
   box-shadow: var(--shadow-card); margin-bottom: 10px;
 }
 .enhance-stage img { width: 100%; display: block; }
+.enhance-stage canvas {
+  width: 100%; display: block; touch-action: none; cursor: crosshair;
+  background: #fff;
+}
+/* 涂抹工具条：笔刷 + 撤销 / 清空 */
+.paint-bar {
+  display: flex; align-items: center; gap: 10px;
+  margin: 6px 2px 12px;
+}
+.paint-bar .ico { width: 16px; height: 16px; color: var(--brand-600); flex: 0 0 auto; }
+.paint-bar .brush { flex: 1; accent-color: var(--brand-600); }
+.paint-btn {
+  flex: 0 0 auto; padding: 6px 13px; border-radius: 999px;
+  border: 1px solid #ecdeff; background: #fff;
+  color: var(--brand-700); font-size: 12.5px; cursor: pointer;
+}
+.paint-btn:active { background: var(--brand-50); }
 .enhance-opts {
   display: flex; flex-direction: column; gap: 8px; margin: 4px 0 14px;
 }

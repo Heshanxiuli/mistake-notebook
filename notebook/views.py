@@ -10,6 +10,7 @@
 """
 
 import json
+import base64
 import os
 import re
 import threading
@@ -371,13 +372,81 @@ def mistake_crop_drop(request, key):
     return JsonResponse({"ok": True, "count": len(keys)})
 
 
-def _enhance_image(raw, brightness=1.0, contrast=1.0, sharpen=1, drop_ink=1, scale=1.5):
-    """把框选的题目照片修成「扫描件」：提亮纸面、压深笔画、可选抹掉彩色笔迹、放大。"""
-    from PIL import Image, ImageEnhance, ImageFilter, ImageOps
+def _estimate_skew(image, limit=8.0, step=0.5):
+    """估一下纸面歪了几度：按不同角度转一圈，文字行越「横平」得分越高。
+
+    没用深度学习，就是投影法：一行字摆正后会挤在同一行上，行方向的墨量方差最大。
+    返回值是「需要转过去的角度」（PIL 口径，正数逆时针）。
+    """
+    from PIL import Image
+
+    gray = image.convert("L")
+    if gray.width > 600:
+        ratio = 600 / float(gray.width)
+        gray = gray.resize((600, max(1, int(gray.height * ratio))), Image.BILINEAR)
+    # 先二值化，浅笔迹也能分出行来
+    gray = gray.point(lambda value: 0 if value < 150 else 255)
+
+    steps = int(round(limit / step))
+    best_angle, best_score = 0.0, -1.0
+    for i in range(-steps, steps + 1):
+        angle = i * step
+        turned = gray.rotate(angle, resample=Image.BILINEAR, fillcolor=255)
+        column = turned.resize((1, turned.height), Image.BOX)
+        ink = [255 - value for value in column.getdata()]
+        total = sum(ink)
+        if not total:
+            continue
+        mean = total / float(len(ink))
+        variance = sum((value - mean) ** 2 for value in ink) / float(len(ink))
+        score = variance / (mean + 1e-6)
+        if score > best_score:
+            best_angle, best_score = angle, score
+    return best_angle
+
+
+def _rotate_image(image, angle):
+    """按角度把纸面摆正；转出来的白边顺手裁掉，免得留一圈斜三角。"""
+    from PIL import Image, ImageChops
+
+    if abs(angle) < 0.6:
+        return image, 0.0
+    turned = image.rotate(angle, resample=Image.BICUBIC, expand=True, fillcolor="#ffffff")
+    # 找非白像素的包围盒，把转出来的空白裁掉
+    white = Image.new("RGB", turned.size, "#ffffff")
+    diff = ImageChops.difference(turned, white).convert("L").point(
+        lambda value: 255 if value > 12 else 0
+    )
+    box = diff.getbbox()
+    if box:
+        turned = turned.crop(box)
+    return turned, angle
+
+
+def _enhance_image(
+    raw,
+    brightness=1.0,
+    contrast=1.0,
+    sharpen=1,
+    drop_ink=0,
+    scale=1.5,
+    deskew=1,
+    angle=0.0,
+):
+    """把框选的题目照片修成「扫描件」：摆正、提亮、压深笔画、可选抹彩色笔迹、放大。
+
+    返回 (图片, 实际转了几度)。
+    """
+    from PIL import Image, ImageEnhance, ImageFilter
 
     image = Image.open(BytesIO(raw))
     image.load()
     image = image.convert("RGB")
+
+    used_angle = 0.0
+    if deskew:
+        target = angle if abs(angle) >= 0.2 else _estimate_skew(image)
+        image, used_angle = _rotate_image(image, target)
 
     if drop_ink:
         # 饱和度高的像素基本是红笔 / 蓝笔 / 荧光笔，直接刷成纸白，黑色印刷字留着
@@ -399,7 +468,18 @@ def _enhance_image(raw, brightness=1.0, contrast=1.0, sharpen=1, drop_ink=1, sca
     if sharpen:
         for _ in range(min(int(sharpen), 2)):
             image = image.filter(ImageFilter.UnsharpMask(radius=1.6, percent=160, threshold=2))
-    return image
+    return image, used_angle
+
+
+def _decode_painted(raw):
+    """前端涂抹后 canvas 导出的 data:image/...，转成字节。"""
+    if not raw or not raw.startswith("data:image/"):
+        return None
+    try:
+        _head, payload = raw.split(",", 1)
+        return base64.b64decode(payload)
+    except (ValueError, TypeError):
+        return None
 
 
 @login_required
@@ -420,14 +500,27 @@ def mistake_enhance(request, key):
             brightness, contrast = 1.06, 1.5
         brightness = min(max(brightness, 0.8), 1.4)
         contrast = min(max(contrast, 1.0), 2.4)
-        drop_ink = 0 if request.POST.get("drop_ink") in ("0", "off") else 1
-        sharpen = 0 if request.POST.get("sharpen") in ("0", "off") else 1
+        drop_ink = 1 if request.POST.get("drop_ink") in ("1", "on") else 0
+        sharpen = 1 if request.POST.get("sharpen") in ("1", "on") else 0
         scale = 1.5 if request.POST.get("hd") in ("1", "on") else 1.0
-
-        with default_storage.open(path, "rb") as fh:
-            raw = fh.read()
+        deskew = 1 if request.POST.get("deskew") in ("1", "on") else 0
         try:
-            image = _enhance_image(raw, brightness, contrast, sharpen, drop_ink, scale)
+            angle = float(request.POST.get("angle") or 0)
+        except ValueError:
+            angle = 0.0
+        angle = min(max(angle, -12.0), 12.0)
+
+        # 前端涂抹过就用手涂后的图，没涂就用原图
+        painted = _decode_painted(request.POST.get("painted"))
+        if painted:
+            raw = painted
+        else:
+            with default_storage.open(path, "rb") as fh:
+                raw = fh.read()
+        try:
+            image, used_angle = _enhance_image(
+                raw, brightness, contrast, sharpen, drop_ink, scale, deskew, angle
+            )
             buffer = BytesIO()
             image.save(buffer, format="PNG")
         except Exception:
@@ -446,7 +539,12 @@ def mistake_enhance(request, key):
             default_storage.delete(path)
         except OSError:
             pass
-        messages.success(request, "图片已经去手写 + 扫描增强，接着填科目和答案就行")
+        if used_angle:
+            messages.success(
+                request, f"图片摆正了 {abs(used_angle):.1f}° 并做完了扫描增强，接着填科目和答案就行"
+            )
+        else:
+            messages.success(request, "图片已经做完扫描增强，接着填科目和答案就行")
         return redirect(back)
 
     return render(
