@@ -565,8 +565,10 @@ def mistake_create(request):
     subjects = list(visible_subjects(request.user))
     done = None
     locked_subject = None
-    from_library = request.GET.get("from") == "library"
-    crops = pending_crops(request)
+    from_library = request.GET.get("from") == "library" or request.POST.get("from_library") == "1"
+    all_crops = pending_crops(request)
+    # 从资料练习带过来的题本身是纯文字题，不进拍照那条线：不显示、也不挂上残留的裁剪图
+    crops = [] if from_library else all_crops
     ocr_state = ""
     if request.method == "POST":
         files = request.FILES
@@ -638,13 +640,14 @@ def mistake_create(request):
                 done = mistake
                 messages.success(request, "错题已收录")
             # 用掉的裁剪图删掉，只留图片副本在原错题上
-            for crop in crops:
+            for crop in all_crops:
                 try:
                     default_storage.delete(f"crops/{crop['key']}.png")
                 except OSError:
                     pass  # 图片正被预览读着，删不掉也不影响（下次上传会再清）
             request.session["pending_crops"] = []
             crops = []
+            all_crops = []
         else:
             messages.error(request, "还差一点：选科目，或者拍照/写题干")
     else:

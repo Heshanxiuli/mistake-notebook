@@ -911,6 +911,40 @@ class UploadAndCrudTests(BaseSetUp):
         self.assertIn("已收录 1 道错题", home)
         self.assertIn("1 道错题 · 看教材资料与练习", home)
 
+    def test_library_entry_drops_photo_section(self):
+        """从资料里的练习题进来：不放图片栏，进来先看到题干与答案；残留的裁剪图不显示也不挂上去。"""
+        self.login()
+        self.client.post(
+            reverse("notebook:mistake_capture_upload"),
+            {"image": SimpleUploadedFile("crop.png", PNG_1PX, content_type="image/png")},
+        )
+        self.assertEqual(len(self.client.session.get("pending_crops")), 1)
+
+        url = (
+            reverse("notebook:mistake_create")
+            + f"?stem=边长4厘米的正方形里画一个最大的圆&answer=12.56 平方厘米&subject={self.subject.pk}&from=library"
+        )
+        page = self.client.get(url).content.decode()
+        self.assertNotIn("shot-full", page)
+        self.assertNotIn("upload-box", page)
+        self.assertNotIn("框选的那一块会原样存下来", page)
+        self.assertNotIn('class="stem-add"', page)
+        self.assertLess(page.index("题干与答案"), page.index("选择科目"))
+
+        self.client.post(
+            reverse("notebook:mistake_create"),
+            {
+                "subject": self.subject.pk,
+                "stem": "边长4厘米的正方形里画一个最大的圆",
+                "answer": "12.56 平方厘米",
+                "from_library": "1",
+            },
+        )
+        mistake = Mistake.objects.latest("id")
+        self.assertFalse(mistake.image)
+        self.assertEqual(mistake.shots.count(), 0)
+        self.assertEqual(self.client.session.get("pending_crops"), [])
+
     def test_delete_mistake(self):
         self.login()
         m = self.make_mistake()
