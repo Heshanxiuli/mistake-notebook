@@ -491,6 +491,14 @@ class UploadAndCrudTests(BaseSetUp):
         self.assertIn("只选一道题，分类更精准", page)
         self.assertIn("请平行纸面", page)
         self.assertIn("js/capture.js", page)
+        # 顶部返回箭头直接回首页（不是回错题录入表单）
+        self.assertIn(
+            '<a class="back" href="%s" aria-label="返回首页">' % reverse("notebook:home"),
+            page,
+        )
+        self.assertNotIn(
+            '<a class="back" href="%s"' % reverse("notebook:mistake_create"), page
+        )
 
         # 录入页的拍照位改成进框选页，不再直接收整张图
         entry = self.client.get(reverse("notebook:mistake_create")).content.decode()
