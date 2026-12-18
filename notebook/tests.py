@@ -3323,6 +3323,35 @@ class ClassroomTests(BaseSetUp):
         self.assertContains(again, "你已经加入了")
         self.assertEqual(ClassMember.objects.count(), 1)
 
+    def test_join_page_class_arrow_goes_straight_to_teacher_shared_folder(self):
+        classroom = self.make_class()
+        ClassMember.objects.create(classroom=classroom, student=self.user)
+        self.login(self.user)
+        # 老师还没发文件：箭头先退回文档页
+        page = self.client.get(reverse("notebook:join_class")).content.decode()
+        self.assertIn(f'href="{reverse("notebook:documents")}"', page)
+        self.assertIn("老师分享 0 个文件", page)
+
+        # 老师转发后：箭头直接进「教师分享文件」文件夹详情
+        doc = self.make_doc(title="箭头直达的卷子.txt")
+        self.login(self.admin)
+        self.share(classroom, doc)
+        self.login(self.user)
+        page = self.client.get(reverse("notebook:join_class")).content.decode()
+        folder = Folder.objects.get(owner=self.user, is_shared=True)
+        folder_url = reverse("notebook:folder_detail", args=[folder.pk])
+        self.assertIn(f'href="{folder_url}"', page)
+        self.assertIn("老师分享 1 个文件", page)
+        detail = self.client.get(folder_url)
+        self.assertEqual(detail.status_code, 200)
+        self.assertContains(detail, "箭头直达的卷子.txt")
+        # 另一个没有分享文件的班仍退回文档页
+        other = self.make_class(name="六年级 5 班", invite_code="QQQ888")
+        ClassMember.objects.create(classroom=other, student=self.user)
+        page2 = self.client.get(reverse("notebook:join_class")).content.decode()
+        self.assertEqual(page2.count(f'href="{folder_url}"'), 1)
+        self.assertIn(f'href="{reverse("notebook:documents")}"', page2)
+
     # ------------------------------------------------ 转发错题文件到班级
     def test_admin_doc_view_shows_class_share_channel(self):
         classroom = self.make_class()

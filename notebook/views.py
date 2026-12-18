@@ -2032,6 +2032,22 @@ def join_class(request):
         )
         .order_by("-id")
     )
+    # 每个班点箭头直接进「教师分享文件」文件夹；这个班还没收到文件时退回文档页
+    received_by_class = {}
+    folder_by_class = {}
+    for class_id, folder_id in request.user.documents.filter(
+        share_source__isnull=False
+    ).values_list("share_source__classroom_id", "folder_id"):
+        received_by_class[class_id] = received_by_class.get(class_id, 0) + 1
+        if folder_id:
+            folder_by_class[class_id] = folder_id
+    for clazz in classrooms:
+        clazz.received_count = received_by_class.get(clazz.pk, 0)
+        folder_id = folder_by_class.get(clazz.pk)
+        if clazz.received_count and folder_id:
+            clazz.files_url = reverse("notebook:folder_detail", args=[folder_id])
+        else:
+            clazz.files_url = reverse("notebook:documents")
     return render(
         request,
         "join_class.html",
