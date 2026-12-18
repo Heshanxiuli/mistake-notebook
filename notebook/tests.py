@@ -608,20 +608,52 @@ class UploadAndCrudTests(BaseSetUp):
         self.assertIn("没能从图上认出", body["text"])
         self.assertIn("自己写", body["text"])
 
-    def test_ai_answer_needs_subject_and_photo(self):
-        """没选科目、没有待录入的图：不生成，回一句能看懂的话。"""
+    def test_ai_answer_works_without_picking_subject(self):
+        """没选科目也能点「AI生成答案」：照样照图认题、解题，不用先选科目。"""
         self.login()
         data = self.client.post(
             reverse("notebook:mistake_capture_upload"),
             {"image": SimpleUploadedFile("crop.png", PNG_1PX, content_type="image/png")},
         ).json()
-        no_subject = self.client.post(
-            reverse("notebook:mistake_ai_answer"), {"key": data["key"]}
-        )
-        self.assertEqual(no_subject.status_code, 400)
-        self.assertFalse(no_subject.json()["ok"])
-        self.assertIn("科目", no_subject.json()["error"])
+        with mock.patch(
+            "notebook.ocr.read_text",
+            return_value="一个圆的直径是 8 厘米，周长是多少？（π 取 3.14）",
+        ):
+            resp = self.client.post(reverse("notebook:mistake_ai_answer"), {"key": data["key"]})
+        self.assertEqual(resp.status_code, 200)
+        body = resp.json()
+        self.assertTrue(body["ok"])
+        self.assertTrue(body["text"].startswith("25.12 厘米"))
+        self.assertIn("3.14 × 8", body["text"])
 
+        # 认得出题型但规则解不了的：给解题框架，没选科目就只写题型，不能崩
+        with mock.patch("notebook.ocr.read_text", return_value="说说你这道题是怎么想的"):
+            body = self.client.post(reverse("notebook:mistake_ai_answer"), {"key": data["key"]}).json()
+        self.assertTrue(body["ok"])
+        self.assertIn("考点：", body["text"])
+        self.assertNotIn("None", body["text"])
+
+        # 录入页上也不再拦「先选科目」，有科目就顺带带过去
+        page = self.client.get(reverse("notebook:mistake_create")).content.decode()
+        self.assertNotIn("先在下面「选择科目」里选一科", page)
+        with mock.patch(
+            "notebook.ocr.read_text",
+            return_value="一个圆的直径是 8 厘米，周长是多少？（π 取 3.14）",
+        ):
+            picked = self.client.post(
+                reverse("notebook:mistake_ai_answer"),
+                {"key": data["key"], "subject": self.subject.pk},
+            ).json()
+        self.assertTrue(picked["ok"])
+        self.assertIn("25.12 厘米", picked["text"])
+
+    def test_ai_answer_needs_photo_and_login(self):
+        """没有待录入的图、或者没登录：不生成，回一句能看懂的话。"""
+        self.login()
+        data = self.client.post(
+            reverse("notebook:mistake_capture_upload"),
+            {"image": SimpleUploadedFile("crop.png", PNG_1PX, content_type="image/png")},
+        ).json()
         self.client.post(reverse("notebook:mistake_crop_drop", args=[data["key"]]))
         no_photo = self.client.post(
             reverse("notebook:mistake_ai_answer"), {"subject": self.subject.pk}

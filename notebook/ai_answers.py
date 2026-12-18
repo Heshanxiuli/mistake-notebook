@@ -274,8 +274,11 @@ def _generic_analysis(mistake, user_answer, user_analysis):
     """认不出题型时给的解题框架，至少让人知道下一步干什么。"""
     kind = guess_type(mistake)
     head, tail = split_user_answer(user_answer)
+    # 录入页点「AI生成答案」时还没选科目也照样出解析，考点就只写题型
+    subject_name = mistake.subject.name if mistake.subject else ""
+    lead = f"{subject_name} · {kind}" if subject_name else kind
     lines = [
-        f"考点：{mistake.subject.name} · {kind}（难度 {'★' * mistake.difficulty}）。",
+        f"考点：{lead}（难度 {'★' * mistake.difficulty}）。",
         f"思路：{_TYPE_HINT.get(kind, '先把条件抄下来，问什么设什么，再一步步列式。')}",
         "步骤：1) 圈出题目给了什么、要求什么；2) 把条件写成式子；3) 按运算顺序算出结果；4) 代回去检查单位和合理性。",
     ]
@@ -396,9 +399,10 @@ def _llm_solve(mistake):
     if not cfg:
         return None
 
-    ask = (
-        "你是中小学老师，请给这道错题写参考答案。\n"
-        f"科目：{mistake.subject.name}\n"
+    ask = "你是中小学老师，请给这道错题写参考答案。\n"
+    if mistake.subject is not None:
+        ask += f"科目：{mistake.subject.name}\n"
+    ask += (
         f"题干：{(mistake.stem or '').strip() or '（题干在图片里，请看图）'}\n"
         f"学生之前写的答案：{(mistake.answer or '').strip() or '（没写）'}\n"
         f"学生之前写的解析：{(mistake.analysis or '').strip() or '（没写）'}\n"

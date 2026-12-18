@@ -701,15 +701,13 @@ def mistake_ai_answer(request):
     """录入页「AI生成答案」：照着上面刚框选的那张图，直接写一份详细解答回去填进答案框。
 
     这时候错题还没保存，拿到的是 session 里待录入的裁剪图（crops/<key>.png）。
+    科目只是锦上添花（解析里会写上科目名），没选科目也照样照图认题、生成答案。
     """
-    subjects = list(visible_subjects(request.user))
     subject = None
     subject_id = (request.POST.get("subject") or "").strip()
     if subject_id.isdigit():
-        subject = next((s for s in subjects if s.pk == int(subject_id)), None)
-    if subject is None:
-        return JsonResponse(
-            {"ok": False, "error": "先在下面「选择科目」里选一科，再点 AI 生成答案"}, status=400
+        subject = next(
+            (s for s in visible_subjects(request.user) if s.pk == int(subject_id)), None
         )
 
     keys = [c["key"] for c in pending_crops(request)]

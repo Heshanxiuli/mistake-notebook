@@ -241,11 +241,8 @@
 
     aiBtn.addEventListener("click", function () {
       if (aiBtn.disabled) return;
+      // 科目选没选都能生成：选了就把科目名带过去，没选就纯看图认题
       var picked = form.querySelector('input[name="subject"]:checked');
-      if (!picked) {
-        window.alert("先在下面「选择科目」里选一科，再点 AI生成答案");
-        return;
-      }
       if (answerBox.value.trim() && !window.confirm("答案框里已经有内容了，重新生成会把它换掉，继续吗？")) {
         return;
       }
@@ -256,7 +253,7 @@
 
       var fd = new FormData();
       fd.append("key", aiBtn.getAttribute("data-key") || "");
-      fd.append("subject", picked.value);
+      fd.append("subject", picked ? picked.value : "");
       fd.append("answer", answerBox.value);
       fetch(aiBtn.getAttribute("data-url"), {
         method: "POST",
