@@ -20,3 +20,6 @@ _shots/
 *.log
 .idea/
 .vscode/
+
+# 临时分析/截图脚本与日志
+_r/

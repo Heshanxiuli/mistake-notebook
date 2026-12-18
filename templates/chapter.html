@@ -84,6 +84,20 @@
   </section>
 {% endif %}
 
+{% if chapter.video_url %}
+  <section class="panel">
+    <h3 class="panel-title"><span class="dot-p"></span>视频讲解</h3>
+    <a class="video-card" href="{{ chapter.video_url }}" target="_blank" rel="noopener">
+      <span class="video-play"><svg class="ico"><use href="#i-play"/></svg></span>
+      <span class="video-info">
+        <strong>{{ chapter.title }} · 视频讲解</strong>
+        <span>点开在新窗口播放</span>
+      </span>
+      <svg class="ico"><use href="#i-next"/></svg>
+    </a>
+  </section>
+{% endif %}
+
 <div class="chapter-nav">
   {% if prev %}
     <a class="btn btn-sm" href="{% url 'notebook:chapter' prev.pk %}">← 上一章</a>

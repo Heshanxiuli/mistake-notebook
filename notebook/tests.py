@@ -2619,3 +2619,471 @@ class PrintPreviewTests(BaseSetUp):
         self.assertIn("<body", content)
         self.assertIn("</html>", content)
 
+
+
+class ManageDashboardTests(BaseSetUp):
+    """管理后台五大板块：1 用户管理 / 2 资料录入 / 3 录题详情 / 4 错题卷详情 / 5 使用详情。"""
+
+    def setUp(self):
+        super().setUp()
+        self.chapter = Chapter.objects.create(
+            subject=self.subject,
+            version="renjiao",
+            grade="六年级上学期",
+            title="第一单元 分数乘法",
+            summary="分数乘法的意义和计算",
+            content="分数乘整数的意义\n分数乘分数的计算方法",
+            exercises=[
+                {"q": "3/8 × 4 等于多少？", "answer": "3/2", "analysis": "先约分再乘"}
+            ],
+            sort=1,
+        )
+        self.section = Section.objects.create(
+            chapter=self.chapter,
+            title="1.1 分数乘整数",
+            content="分子乘整数，分母不变",
+            exercises=[{"q": "2/9 × 3", "answer": "2/3", "analysis": ""}],
+            sort=1,
+        )
+        self.login(self.admin)
+
+    # ------------------------------------------------ 页面结构
+    def test_manage_page_five_blocks_in_order_and_web_link(self):
+        resp = self.client.get(reverse("notebook:manage"))
+        html = resp.content.decode()
+        ids = ["m-users", "m-library", "m-records", "m-papers", "m-usage"]
+        positions = [html.index(f'id="{x}"') for x in ids]
+        self.assertEqual(positions, sorted(positions))
+        for word in ["用户管理", "资料录入", "用户录题详情", "用户错题卷详情", "用户使用详情"]:
+            self.assertIn(word, html)
+        # 右上角换成了「浏览器网页查看」，仍指向 /admin/
+        self.assertIn("浏览器网页查看", html)
+        self.assertNotIn("Django Admin", html)
+        self.assertRegex(html, r'href="/admin/"[^>]*target="_blank"')
+        # 顶部 5 个锚点导航
+        for anchor in ["#m-users", "#m-library", "#m-records", "#m-papers", "#m-usage"]:
+            self.assertIn(f'href="{anchor}"', html)
+
+    def test_manage_page_permission_for_new_endpoints(self):
+        self.login()  # 学生
+        before = User.objects.count()
+        self.client.post(
+            reverse("notebook:manage_user_add"),
+            {"username": "hacker", "password": "hack123456"},
+        )
+        self.assertEqual(User.objects.count(), before)
+        self.client.post(
+            reverse("notebook:manage_chapter_delete", args=[self.chapter.pk])
+        )
+        self.assertTrue(Chapter.objects.filter(pk=self.chapter.pk).exists())
+        self.client.post(
+            reverse("notebook:manage_section_save"),
+            {"chapter": self.chapter.pk, "title": "黑客小节"},
+        )
+        self.assertFalse(Section.objects.filter(title="黑客小节").exists())
+
+    # ------------------------------------------------ 1 用户管理
+    def test_manage_user_add_edit_and_delete(self):
+        from django.contrib.auth import authenticate
+
+        resp = self.client.post(
+            reverse("notebook:manage_user_add"),
+            {
+                "username": "newkid",
+                "password": "abc123456",
+                "role": "student",
+                "nickname": "小新",
+                "grade": "六年级上学期",
+                "school": "实验小学",
+                "gender": "女",
+                "email": "newkid@example.com",
+            },
+        )
+        self.assertEqual(resp.status_code, 302)
+        self.assertIn("#m-users", resp["Location"])
+        kid = User.objects.get(username="newkid")
+        self.assertEqual(kid.profile.nickname, "小新")
+        self.assertEqual(kid.profile.school, "实验小学")
+        self.assertEqual(kid.profile.gender, "女")
+        self.assertEqual(kid.profile.role, "student")
+        self.assertEqual(kid.email, "newkid@example.com")
+        self.assertIsNotNone(authenticate(username="newkid", password="abc123456"))
+
+        # 重名、短密码都要挡掉
+        resp = self.client.post(
+            reverse("notebook:manage_user_add"),
+            {"username": "newkid", "password": "abc123456"},
+            follow=True,
+        )
+        self.assertContains(resp, "已经被占用")
+        self.assertEqual(User.objects.filter(username="newkid").count(), 1)
+        resp = self.client.post(
+            reverse("notebook:manage_user_add"),
+            {"username": "shortpwd", "password": "123"},
+            follow=True,
+        )
+        self.assertContains(resp, "至少")
+        self.assertFalse(User.objects.filter(username="shortpwd").exists())
+
+        # 编辑：改账号、昵称、年级、角色、密码
+        resp = self.client.post(
+            reverse("notebook:manage_user_edit", args=[kid.pk]),
+            {
+                "username": "newkid2",
+                "nickname": "小新改",
+                "role": "admin",
+                "grade": "初一上学期",
+                "gender": "男",
+                "school": "新学校",
+                "email": "kid2@example.com",
+                "password": "newpass123",
+            },
+        )
+        self.assertEqual(resp.status_code, 302)
+        kid.refresh_from_db()
+        self.assertEqual(kid.username, "newkid2")
+        self.assertEqual(kid.email, "kid2@example.com")
+        self.assertEqual(kid.profile.nickname, "小新改")
+        self.assertEqual(kid.profile.grade, "初一上学期")
+        self.assertEqual(kid.profile.school, "新学校")
+        self.assertEqual(kid.profile.gender, "男")
+        self.assertEqual(kid.profile.role, "admin")
+        self.assertIsNotNone(authenticate(username="newkid2", password="newpass123"))
+        self.assertIsNone(authenticate(username="newkid2", password="abc123456"))
+
+        # 密码留空不改密码
+        self.client.post(
+            reverse("notebook:manage_user_edit", args=[kid.pk]),
+            {"username": "newkid2", "nickname": "小新再改", "role": "student", "grade": "六年级上学期", "password": ""},
+        )
+        kid.profile.refresh_from_db()
+        self.assertEqual(kid.profile.nickname, "小新再改")
+        self.assertEqual(kid.profile.role, "student")
+        self.assertIsNotNone(authenticate(username="newkid2", password="newpass123"))
+
+        # 编辑自己：账号、角色都不能被自己改没
+        self.client.post(
+            reverse("notebook:manage_user_edit", args=[self.admin.pk]),
+            {"username": "hacked", "role": "student", "nickname": "老板", "grade": "六年级上学期"},
+        )
+        self.admin.refresh_from_db()
+        self.assertEqual(self.admin.username, "boss")
+        self.assertEqual(self.admin.profile.role, "admin")
+
+        # 删除用户：连带错题一起删；不能删自己
+        m = self.make_mistake(owner=kid)
+        resp = self.client.post(reverse("notebook:manage_user_delete", args=[kid.pk]))
+        self.assertIn("#m-users", resp["Location"])
+        self.assertFalse(User.objects.filter(pk=kid.pk).exists())
+        self.assertFalse(Mistake.objects.filter(pk=m.pk).exists())
+        self.client.post(reverse("notebook:manage_user_delete", args=[self.admin.pk]))
+        self.assertTrue(User.objects.filter(pk=self.admin.pk).exists())
+
+    def test_manage_page_shows_user_cards_with_edit_and_delete(self):
+        resp = self.client.get(reverse("notebook:manage"))
+        html = resp.content.decode()
+        self.assertIn("＋ 新增用户", html)
+        self.assertIn("编辑资料", html)
+        self.assertIn("删除用户", html)
+        self.assertIn("当前登录", html)
+        self.assertIn(f'action="{reverse("notebook:manage_user_edit", args=[self.user.pk])}"', html)
+        self.assertIn(f'action="{reverse("notebook:manage_user_delete", args=[self.user.pk])}"', html)
+
+    # ------------------------------------------------ 2 资料录入
+    def test_manage_chapter_save_parses_fields_and_video(self):
+        resp = self.client.post(
+            reverse("notebook:manage_chapter_save"),
+            {
+                "subject": self.subject.pk,
+                "grade": "六年级上学期",
+                "version": "beishida",
+                "title": "第二单元 分数应用题",
+                "summary": "应用题专项",
+                "content": "段落一\n段落二",
+                "exercises": "甲题 | 答案A | 解析A\n乙题｜答案B\n丙题",
+                "video_url": "https://example.com/v1",
+                "sort": "2",
+            },
+        )
+        self.assertEqual(resp.status_code, 302)
+        self.assertIn(f"#lib-s{self.subject.pk}", resp["Location"])
+        chapter = Chapter.objects.get(title="第二单元 分数应用题")
+        self.assertEqual(chapter.subject_id, self.subject.pk)
+        self.assertEqual(chapter.version, "beishida")
+        self.assertEqual(chapter.grade, "六年级上学期")
+        self.assertEqual(chapter.summary, "应用题专项")
+        self.assertEqual(chapter.paragraphs, ["段落一", "段落二"])
+        self.assertEqual(chapter.video_url, "https://example.com/v1")
+        self.assertEqual(chapter.sort, 2)
+        self.assertEqual(
+            chapter.exercises,
+            [
+                {"q": "甲题", "answer": "答案A", "analysis": "解析A"},
+                {"q": "乙题", "answer": "答案B", "analysis": ""},
+                {"q": "丙题", "answer": "", "analysis": ""},
+            ],
+        )
+
+        # 视频链接开头不合规要拒绝，不落库
+        resp = self.client.post(
+            reverse("notebook:manage_chapter_save"),
+            {"subject": self.subject.pk, "grade": "六年级上学期", "version": "sujiao", "title": "坏链接章节", "video_url": "javascript:alert(1)"},
+            follow=True,
+        )
+        self.assertContains(resp, "http:// 或 https://")
+        self.assertFalse(Chapter.objects.filter(title="坏链接章节").exists())
+
+        # 同科目 + 年级 + 版本 + 同名要挡掉
+        resp = self.client.post(
+            reverse("notebook:manage_chapter_save"),
+            {"subject": self.subject.pk, "grade": "六年级上学期", "version": "beishida", "title": "第二单元 分数应用题"},
+            follow=True,
+        )
+        self.assertContains(resp, "同名章节")
+        self.assertEqual(Chapter.objects.filter(title="第二单元 分数应用题").count(), 1)
+
+        # 编辑章节：www 开头自动补 https://
+        resp = self.client.post(
+            reverse("notebook:manage_chapter_save"),
+            {
+                "chapter_id": self.chapter.pk,
+                "title": "第一单元 分数乘法（改）",
+                "grade": "六年级上学期",
+                "version": "renjiao",
+                "content": "新讲解一\n新讲解二",
+                "exercises": "改后题 | 改后答案",
+                "video_url": "www.bilibili.com/video/BV1xx",
+                "sort": "1",
+            },
+        )
+        self.assertIn(f"#lib-c{self.chapter.pk}", resp["Location"])
+        self.chapter.refresh_from_db()
+        self.assertEqual(self.chapter.title, "第一单元 分数乘法（改）")
+        self.assertEqual(self.chapter.video_url, "https://www.bilibili.com/video/BV1xx")
+        self.assertEqual(self.chapter.paragraphs, ["新讲解一", "新讲解二"])
+        self.assertEqual(self.chapter.exercises, [{"q": "改后题", "answer": "改后答案", "analysis": ""}])
+
+        # 删除章节：下面小节一起删
+        self.client.post(reverse("notebook:manage_chapter_delete", args=[self.chapter.pk]))
+        self.assertFalse(Chapter.objects.filter(pk=self.chapter.pk).exists())
+        self.assertFalse(Section.objects.filter(pk=self.section.pk).exists())
+
+    def test_manage_section_save_edit_delete(self):
+        resp = self.client.post(
+            reverse("notebook:manage_section_save"),
+            {
+                "chapter": self.chapter.pk,
+                "title": "1.2 分数乘分数",
+                "content": "分子乘分子\n分母乘分母",
+                "exercises": "题一 | 答一 | 析一",
+                "video_url": "//example.com/v/2",
+                "sort": "2",
+            },
+        )
+        self.assertIn(f"#lib-c{self.chapter.pk}", resp["Location"])
+        sec = Section.objects.get(title="1.2 分数乘分数")
+        self.assertEqual(sec.chapter_id, self.chapter.pk)
+        self.assertEqual(sec.paragraphs, ["分子乘分子", "分母乘分母"])
+        self.assertEqual(sec.video_url, "https://example.com/v/2")
+        self.assertEqual(sec.exercises, [{"q": "题一", "answer": "答一", "analysis": "析一"}])
+
+        # 同名小节挡掉
+        resp = self.client.post(
+            reverse("notebook:manage_section_save"),
+            {"chapter": self.chapter.pk, "title": "1.2 分数乘分数"},
+            follow=True,
+        )
+        self.assertContains(resp, "同名小节")
+        self.assertEqual(Section.objects.filter(title="1.2 分数乘分数").count(), 1)
+
+        # 编辑小节
+        self.client.post(
+            reverse("notebook:manage_section_save"),
+            {
+                "section_id": sec.pk,
+                "title": "1.2 分数乘分数（改）",
+                "content": "只留一段",
+                "video_url": "",
+            },
+        )
+        sec.refresh_from_db()
+        self.assertEqual(sec.title, "1.2 分数乘分数（改）")
+        self.assertEqual(sec.video_url, "")
+        self.assertEqual(sec.paragraphs, ["只留一段"])
+
+        # 删除小节
+        self.client.post(reverse("notebook:manage_section_delete", args=[sec.pk]))
+        self.assertFalse(Section.objects.filter(pk=sec.pk).exists())
+
+    def test_video_card_shown_on_student_pages(self):
+        self.login()  # 学生
+        # 没配视频：小节页显示整理中的占位
+        page = self.client.get(reverse("notebook:section", args=[self.section.pk]))
+        self.assertContains(page, "视频讲解还在整理")
+        self.assertNotContains(page, "video-card")
+        chapter_page = self.client.get(reverse("notebook:chapter", args=[self.chapter.pk]))
+        self.assertNotContains(chapter_page, "video-card")
+
+        # 小节挂了视频：出现可点卡片
+        self.section.video_url = "https://example.com/section-video"
+        self.section.save(update_fields=["video_url"])
+        page = self.client.get(reverse("notebook:section", args=[self.section.pk]))
+        self.assertContains(page, 'class="video-card"')
+        self.assertContains(page, "https://example.com/section-video")
+        self.assertContains(page, "点开在新窗口播放")
+        self.assertNotContains(page, "视频讲解还在整理")
+
+        # 小节没配、章节配了：小节页回落到本章视频，章节页也有视频面板
+        self.section.video_url = ""
+        self.section.save(update_fields=["video_url"])
+        self.chapter.video_url = "https://example.com/chapter-video"
+        self.chapter.save(update_fields=["video_url"])
+        page = self.client.get(reverse("notebook:section", args=[self.section.pk]))
+        self.assertContains(page, "https://example.com/chapter-video")
+        self.assertContains(page, "本章视频讲解")
+        chapter_page = self.client.get(reverse("notebook:chapter", args=[self.chapter.pk]))
+        self.assertContains(chapter_page, "https://example.com/chapter-video")
+        self.assertContains(chapter_page, "视频讲解")
+
+    # ------------------------------------------------ 3/4/5 数据与统计
+    def test_records_papers_and_usage_blocks_show_real_data(self):
+        photo = self.make_mistake(
+            owner=self.user, title="拍照录入的错题", stem="", from_library=False
+        )
+        lib1 = self.make_mistake(
+            owner=self.user,
+            title="化简比：0.6 ∶ 1.5",
+            stem="化简比：0.6 ∶ 1.5",
+            from_library=True,
+        )
+        lib2 = self.make_mistake(
+            owner=self.user,
+            title="化简比：0.6∶1.5",
+            stem="化简比：0.6∶1.5",
+            from_library=True,
+        )
+        paper = Paper.objects.create(
+            owner=self.user, title="2026-12-18_第一套", grade="六年级上学期", subject=self.subject
+        )
+        paper.mistakes.set([photo, lib1])
+        doc = Document.objects.create(
+            owner=self.user, title="2026-12-18_第一套", grade="六年级上学期", fmt="word", size_bytes=2048
+        )
+        DocTrace.objects.create(
+            owner=self.user, kind="download", title=doc.title, grade="六年级上学期", document=doc
+        )
+
+        resp = self.client.get(reverse("notebook:manage"))
+        html = resp.content.decode()
+        for word in [
+            "拍照录入", "资料录入", "生成试卷", "导出文件",
+            "今天", "近一周", "近一月", "活跃趋势",
+            "高频录入错题", "资料里受青睐的错题",
+            self.chapter.title,
+            self.section.title,
+            "2026-12-18_第一套",
+            "第一单元 分数乘法",
+            "化简比：0.6 ∶ 1.5",
+        ]:
+            self.assertIn(word, html)
+        # 近 14 天趋势柱 14 根
+        self.assertEqual(html.count('class="mg-bar-col"'), 14)
+        # 板块 3 里拍照 / 资料两条轨迹分开列
+        self.assertIn("拍照录入 <em>1</em>", html)
+        self.assertIn("资料录入 <em>2</em>", html)
+
+        usage = resp.context["usage"]
+        self.assertEqual([w["key"] for w in usage["windows"]], ["today", "week", "month"])
+        self.assertEqual(usage["windows"][0]["total"], 3)
+        self.assertEqual(usage["windows"][0]["photo"], 1)
+        self.assertEqual(usage["windows"][0]["library"], 2)
+        self.assertEqual(usage["windows"][0]["papers"], 1)
+        self.assertEqual(usage["windows"][0]["exports"], 1)
+        self.assertEqual(usage["windows"][1]["total"], 3)
+        self.assertEqual(usage["windows"][2]["total"], 3)
+        self.assertEqual(len(usage["trend"]), 14)
+        self.assertTrue(usage["trend"][-1]["is_today"])
+        self.assertEqual(usage["trend"][-1]["total"], 3)
+        # 同一道题空格不同也要归成一组，出现 2 次
+        hot = {q["text"]: q for q in usage["hot_questions"]}
+        ratio_key = next(k for k in hot if k.startswith("化简比：0.6"))
+        self.assertEqual(hot[ratio_key]["count"], 2)
+        self.assertEqual(hot[ratio_key]["library"], 2)
+        self.assertIn("拍照图片题（未识别文字）", hot)
+        self.assertEqual(hot["拍照图片题（未识别文字）"]["photo"], 1)
+        # 资料青睐榜只算资料录入
+        fav = {q["text"]: q for q in usage["favored"]}
+        fav_key = next(k for k in fav if k.startswith("化简比：0.6"))
+        self.assertEqual(fav[fav_key]["count"], 2)
+        self.assertNotIn("拍照图片题（未识别文字）", fav)
+        # 每个用户的使用情况
+        mine = next(u for u in usage["user_usage"] if u["username"] == "stu")
+        self.assertEqual((mine["today"], mine["week"], mine["month"], mine["papers"], mine["exports"]), (3, 3, 3, 1, 1))
+
+    def test_usage_windows_respect_today_week_month_boundaries(self):
+        now = timezone.now()
+
+        def backdate(m, days):
+            Mistake.objects.filter(pk=m.pk).update(created_at=now - timedelta(days=days))
+            return m
+
+        today_m = self.make_mistake(owner=self.user, from_library=False)
+        week_m = backdate(self.make_mistake(owner=self.user, from_library=True, title="近一周题", stem="近一周题"), 3)
+        prev_m = backdate(self.make_mistake(owner=self.user, from_library=False, title="前七天题", stem="前七天题"), 10)
+        month_m = backdate(self.make_mistake(owner=self.user, from_library=True, title="近一月题", stem="近一月题"), 20)
+        old_m = backdate(self.make_mistake(owner=self.user, from_library=False, title="老题", stem="老题"), 45)
+        resp = self.client.get(reverse("notebook:manage"))
+        usage = resp.context["usage"]
+        today, week, month = usage["windows"]
+        self.assertEqual(today["total"], 1)
+        self.assertEqual(week["total"], 2)
+        self.assertEqual(month["total"], 4)
+        self.assertEqual(month["photo"], 2)   # today_m + prev_m（月内），old_m 不算
+        self.assertEqual(month["library"], 2)  # week_m + month_m
+        # 趋势里今天 1 条、前 14 天内 3 条，不含 20 天前和 45 天前
+        self.assertEqual(usage["trend"][-1]["total"], 1)
+        self.assertEqual(sum(t["total"] for t in usage["trend"]), 3)
+        # 高频榜只算近 30 天：老题不在里面
+        hot_texts = [q["text"] for q in usage["hot_questions"]]
+        self.assertNotIn("老题", hot_texts)
+        self.assertIn("近一周题", hot_texts)
+
+    def test_parse_exercises_and_group_questions_helpers(self):
+        from .views import _group_questions, _parse_exercises
+
+        rows = _parse_exercises("\n  \nA题 | 答案A | 解析A\nB题｜答案B\nC题\n  | 只有答案 ")
+        self.assertEqual(
+            rows,
+            [
+                {"q": "A题", "answer": "答案A", "analysis": "解析A"},
+                {"q": "B题", "answer": "答案B", "analysis": ""},
+                {"q": "C题", "answer": "", "analysis": ""},
+            ],
+        )
+
+        class Dummy:
+            def __init__(self, subject, stem="", title="", from_library=False, owner_id=1):
+                self.subject = subject
+                self.subject_id = subject.pk
+                self.stem = stem
+                self.title = title
+                self.from_library = from_library
+                self.owner_id = owner_id
+
+        subject = self.subject
+        groups = _group_questions(
+            [
+                Dummy(subject, stem="计算：8/9 ÷ 4", from_library=True),
+                Dummy(subject, stem="计算： 8/9÷4 ", from_library=False, owner_id=2),
+                Dummy(subject, title="拍照录入的错题", owner_id=1),
+                Dummy(subject, title="拍照录入的错题", owner_id=2),
+                Dummy(self.english, stem="Read the sentence"),
+            ]
+        )
+        by_text = {g["text"]: g for g in groups}
+        self.assertEqual(by_text["计算：8/9 ÷ 4"]["count"], 2)
+        self.assertEqual(by_text["计算：8/9 ÷ 4"]["library"], 1)
+        self.assertEqual(by_text["计算：8/9 ÷ 4"]["user_count"], 2)
+        self.assertEqual(by_text["拍照图片题（未识别文字）"]["count"], 2)
+        self.assertEqual(by_text["拍照图片题（未识别文字）"]["subject_label"], "数学")
+        self.assertIn("Read the sentence", by_text)

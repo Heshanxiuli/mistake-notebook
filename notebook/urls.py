@@ -125,6 +125,22 @@ urlpatterns = [
         name="manage_subject_delete",
     ),
     path("manage/users/<int:pk>/role/", views.manage_user_role, name="manage_user_role"),
+    # 管理后台 5 个板块的增删改：用户 / 章节资料 / 小节资料
+    path("manage/users/add/", views.manage_user_add, name="manage_user_add"),
+    path("manage/users/<int:pk>/edit/", views.manage_user_edit, name="manage_user_edit"),
+    path("manage/users/<int:pk>/delete/", views.manage_user_delete, name="manage_user_delete"),
+    path("manage/chapters/save/", views.manage_chapter_save, name="manage_chapter_save"),
+    path(
+        "manage/chapters/<int:pk>/delete/",
+        views.manage_chapter_delete,
+        name="manage_chapter_delete",
+    ),
+    path("manage/sections/save/", views.manage_section_save, name="manage_section_save"),
+    path(
+        "manage/sections/<int:pk>/delete/",
+        views.manage_section_delete,
+        name="manage_section_delete",
+    ),
     # 轻量统计接口
     path("api/quick-stats/", views.quick_stats, name="api-quick-stats"),
     # REST API

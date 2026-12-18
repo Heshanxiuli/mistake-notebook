@@ -1,0 +1,9 @@
+<div class="mg-track-row">
+  <div class="mg-track-top">
+    <span class="mg-time">{{ m.when|date:"m-d H:i" }}</span>
+    <span class="mg-subj" style="color:{{ m.color }};">{{ m.subject }}</span>
+    {% if m.has_image %}<span class="mg-flag">有图</span>{% endif %}
+    <span class="mg-mini {{ m.tone }}">{{ m.status }}</span>
+  </div>
+  <p class="mg-track-text">{{ m.text }}</p>
+</div>

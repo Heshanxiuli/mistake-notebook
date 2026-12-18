@@ -15,14 +15,14 @@ import os
 import re
 import threading
 import uuid
-from datetime import timedelta
+from datetime import datetime, time, timedelta
 from functools import lru_cache, wraps
 from io import BytesIO
 from urllib.parse import quote
 
 from django.conf import settings
 from django.contrib import messages
-from django.contrib.auth import login, logout
+from django.contrib.auth import login, logout, update_session_auth_hash
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import User
 from django.core.files.storage import default_storage
@@ -50,7 +50,9 @@ from .export import (
 )
 from .forms import FeedbackForm, LoginForm, MistakeQuickForm, ProfileForm, RegisterForm
 from .models import (
+    GENDER_CHOICES,
     GRADE_CHOICES,
+    ROLE_CHOICES,
     VERSION_CHOICES,
     Chapter,
     DocTrace,
@@ -2015,46 +2017,458 @@ def feedback(request):
 
 
 # ---------------------------------------------------------------- 管理端
-@login_required
-@manager_required
-def manage_dashboard(request):
-    all_mistakes = Mistake.objects.select_related("owner", "subject")
-    total = all_mistakes.count()
-    subject_rows = []
-    for subject in Subject.objects.all():
-        subject_rows.append(
+PHOTO_TITLE_STD = "拍照录入的错题"
+
+
+def _manage_url(anchor=""):
+    """管理后台锚点地址：五个板块各有一个 id，操作完回到对应位置。"""
+    url = reverse("notebook:manage")
+    return f"{url}#{anchor}" if anchor else url
+
+
+def _parse_exercises(raw):
+    """把「每行一题：题干 | 答案 | 解析」解析成 exercises JSON 列表。"""
+    rows = []
+    for line in (raw or "").replace("\r\n", "\n").split("\n"):
+        line = line.strip()
+        if not line:
+            continue
+        parts = re.split(r"[|｜]", line, maxsplit=2)
+        q = parts[0].strip()
+        if not q:
+            continue
+        rows.append(
             {
-                "subject": subject,
-                "total": all_mistakes.filter(subject=subject).count(),
-                "known": all_mistakes.filter(subject=subject, status="known").count(),
+                "q": q,
+                "answer": parts[1].strip() if len(parts) > 1 else "",
+                "analysis": parts[2].strip() if len(parts) > 2 else "",
             }
         )
-    users = (
+    return rows
+
+
+def _exercises_to_text(exercises):
+    """把 exercises JSON 还原成一行一题的文本，编辑表单里预填。"""
+    lines = []
+    for item in exercises or []:
+        if not isinstance(item, dict):
+            continue
+        q = str(item.get("q", "")).strip()
+        answer = str(item.get("answer", "")).strip()
+        analysis = str(item.get("analysis", "")).strip()
+        if not q:
+            continue
+        parts = [q]
+        if answer or analysis:
+            parts.append(answer)
+        if analysis:
+            parts.append(analysis)
+        lines.append(" | ".join(parts))
+    return "\n".join(lines)
+
+
+def _clean_video_url(raw):
+    """整理视频讲解链接：空串返回 ""，非法返回 None。"""
+    url = (raw or "").strip()
+    if not url:
+        return ""
+    if url.startswith("//"):
+        url = "https:" + url
+    elif url.lower().startswith("www."):
+        url = "https://" + url
+    if not re.match(r"^https?://\S+$", url, re.I):
+        return None
+    return url[:300]
+
+
+def _day_start(day):
+    """某天 00:00 的带时区时间，用于「今天 / 近一周 / 近一月」的起止判断。"""
+    naive = datetime.combine(day, time.min)
+    if settings.USE_TZ:
+        return timezone.make_aware(naive, timezone.get_current_timezone())
+    return naive
+
+
+def _build_manage_users(current_user):
+    """板块 1：全部用户 + 各自的错题 / 试卷 / 导出计数。"""
+    users = list(
         User.objects.select_related("profile")
         .annotate(
             mistake_total=Count("mistakes", distinct=True),
+            photo_total=Count("mistakes", filter=Q(mistakes__from_library=False), distinct=True),
+            library_total=Count("mistakes", filter=Q(mistakes__from_library=True), distinct=True),
             paper_total=Count("papers", distinct=True),
+            export_total=Count("documents", distinct=True),
         )
-        .order_by("-date_joined")[:20]
+        .order_by("id")
     )
+    rows = []
+    for u in users:
+        profile = getattr(u, "profile", None) or get_profile(u)
+        rows.append(
+            {
+                "user": u,
+                "profile": profile,
+                "is_self": current_user.pk == u.pk,
+                "is_root": u.is_superuser,
+                "role_label": "超级管理员" if u.is_superuser else profile.get_role_display(),
+                "mistake_total": u.mistake_total,
+                "photo_total": u.photo_total,
+                "library_total": u.library_total,
+                "paper_total": u.paper_total,
+                "export_total": u.export_total,
+                "joined": timezone.localtime(u.date_joined),
+                "email": u.email,
+            }
+        )
+    return rows
+
+
+def _build_library_tree():
+    """板块 2：学科 → 年级 → 版本 → 章节（含小节、讲解、练习、视频）的整棵树。"""
+    grade_order = {g: i for i, (g, _) in enumerate(GRADE_CHOICES)}
+    version_order = {code: i for i, (code, _) in enumerate(VERSION_CHOICES)}
+    version_labels = dict(VERSION_CHOICES)
+    subjects = list(Subject.objects.all().order_by("sort", "id"))
+    chapters = list(
+        Chapter.objects.select_related("subject")
+        .prefetch_related("sections")
+        .order_by("sort", "id")
+    )
+    grouped = {}
+    for chapter in chapters:
+        chapter.exercises_text = _exercises_to_text(chapter.exercises)
+        chapter.sections_list = list(chapter.sections.all())
+        chapter.kp_count = sum(len(s.paragraphs) for s in chapter.sections_list) or len(
+            chapter.paragraphs
+        )
+        chapter.ex_total = sum(s.exercise_count for s in chapter.sections_list) or chapter.exercise_count
+        for section in chapter.sections_list:
+            section.exercises_text = _exercises_to_text(section.exercises)
+        grouped.setdefault(chapter.subject_id, {}).setdefault(chapter.grade, {}).setdefault(
+            chapter.version, []
+        ).append(chapter)
+
+    tree = []
+    for subject in subjects:
+        grades_map = grouped.get(subject.pk, {})
+        grade_rows = []
+        chapter_total = 0
+        for grade in sorted(grades_map.keys(), key=lambda g: (grade_order.get(g, 99), g)):
+            versions_map = grades_map[grade]
+            version_rows = []
+            for code in sorted(versions_map.keys(), key=lambda c: (version_order.get(c, 99), c)):
+                chs = sorted(versions_map[code], key=lambda c: (c.sort, c.pk))
+                chapter_total += len(chs)
+                version_rows.append(
+                    {
+                        "code": code,
+                        "label": version_labels.get(code, code),
+                        "chapters": chs,
+                        "chapter_count": len(chs),
+                    }
+                )
+            grade_rows.append(
+                {
+                    "grade": grade,
+                    "versions": version_rows,
+                    "chapter_count": sum(v["chapter_count"] for v in version_rows),
+                }
+            )
+        tree.append(
+            {
+                "subject": subject,
+                "grades": grade_rows,
+                "chapter_count": chapter_total,
+            }
+        )
+    return tree
+
+
+def _mistake_brief(m):
+    text = m.short_stem if m.has_text_stem else ""
+    if not text:
+        title = (m.title or "").strip()
+        text = title if title and title != PHOTO_TITLE_STD else "拍照图片题（未识别文字）"
+    return {
+        "id": m.pk,
+        "when": timezone.localtime(m.created_at),
+        "subject": m.subject.name,
+        "color": m.subject.color,
+        "text": text,
+        "status": m.get_status_display(),
+        "tone": {"known": "ok", "vague": "warn", "error": "bad"}.get(m.status, "soft"),
+        "from_library": bool(m.from_library),
+        "wrong_count": m.wrong_count,
+        "has_image": bool(m.image),
+    }
+
+
+def _build_manage_records(user_rows):
+    """板块 3：每个用户的录题轨迹，拆成拍照录入 / 资料录入两条线。"""
+    by_owner = {}
+    for mistake in Mistake.objects.select_related("subject").order_by("-created_at", "-id"):
+        by_owner.setdefault(mistake.owner_id, []).append(_mistake_brief(mistake))
+    out = []
+    for row in user_rows:
+        items = by_owner.get(row["user"].pk, [])
+        out.append(
+            {
+                "row": row,
+                "photo": [x for x in items if not x["from_library"]],
+                "library": [x for x in items if x["from_library"]],
+                "photo_count": sum(1 for x in items if not x["from_library"]),
+                "library_count": sum(1 for x in items if x["from_library"]),
+                "total_count": len(items),
+            }
+        )
+    return out
+
+
+def _build_manage_papers(user_rows):
+    """板块 4：每个用户生成的错题卷 + 导出的文件。"""
+    papers_by_owner = {}
+    paper_qs = (
+        Paper.objects.select_related("subject")
+        .annotate(item_count=Count("mistakes"))
+        .order_by("-created_at", "-id")
+    )
+    for paper in paper_qs:
+        papers_by_owner.setdefault(paper.owner_id, []).append(
+            {
+                "id": paper.pk,
+                "title": paper.title,
+                "subject": paper.subject.name if paper.subject else "",
+                "grade": paper.grade,
+                "when": timezone.localtime(paper.created_at),
+                "item_count": paper.item_count,
+                "export_count": paper.export_count,
+                "answer_mode": paper.get_answer_mode_display(),
+            }
+        )
+    docs_by_owner = {}
+    for doc in Document.objects.select_related("folder", "paper").order_by("-created_at", "-id"):
+        docs_by_owner.setdefault(doc.owner_id, []).append(
+            {
+                "id": doc.pk,
+                "title": doc.title,
+                "fmt": doc.get_fmt_display(),
+                "fmt_code": doc.fmt,
+                "size": doc.size_text,
+                "when": timezone.localtime(doc.created_at),
+                "folder": doc.folder.name if doc.folder else "",
+                "paper": doc.paper.title if doc.paper else "",
+            }
+        )
+    download_counts = {
+        row["owner_id"]: row["n"]
+        for row in DocTrace.objects.filter(kind="download")
+        .values("owner_id")
+        .annotate(n=Count("id"))
+    }
+    out = []
+    for row in user_rows:
+        uid = row["user"].pk
+        out.append(
+            {
+                "row": row,
+                "papers": papers_by_owner.get(uid, []),
+                "documents": docs_by_owner.get(uid, []),
+                "download_total": download_counts.get(uid, 0),
+            }
+        )
+    return out
+
+
+def _group_questions(mistakes):
+    """按题干把重复录入的同一道题聚成一组（拍照题没文字时按图片题归一类）。"""
+    groups = {}
+    for m in mistakes:
+        stem_norm = re.sub(r"\s+", "", m.stem or "")
+        if stem_norm:
+            key = ("stem", m.subject_id, stem_norm[:60])
+            text = re.sub(r"\s+", " ", m.stem).strip()
+        else:
+            title = (m.title or "").strip()
+            if title and title != PHOTO_TITLE_STD:
+                key = ("title", m.subject_id, title[:60])
+                text = title
+            else:
+                key = ("photo", 0, "photo")
+                text = "拍照图片题（未识别文字）"
+        g = groups.get(key)
+        if not g:
+            g = groups[key] = {
+                "text": text,
+                "count": 0,
+                "photo": 0,
+                "library": 0,
+                "users": set(),
+                "subjects": set(),
+            }
+        g["count"] += 1
+        g["users"].add(m.owner_id)
+        g["subjects"].add(m.subject.name)
+        if m.from_library:
+            g["library"] += 1
+        else:
+            g["photo"] += 1
+    out = []
+    for g in groups.values():
+        text = g["text"]
+        g["short"] = text if len(text) <= 36 else text[:36] + "…"
+        g["subject_label"] = " / ".join(sorted(g["subjects"]))
+        g["user_count"] = len(g["users"])
+        out.append(g)
+    out.sort(key=lambda x: (-x["count"], -x["library"], x["text"]))
+    return out
+
+
+def _build_usage_overview(user_rows):
+    """板块 5：今天 / 近一周 / 近一月 的录入分析、活跃趋势与高频错题。"""
+    today = timezone.localdate()
+    today_start = _day_start(today)
+    week_start = _day_start(today - timedelta(days=6))
+    month_start = _day_start(today - timedelta(days=29))
+
+    def window(since):
+        qs = Mistake.objects.filter(created_at__gte=since)
+        total = qs.count()
+        photo = qs.filter(from_library=False).count()
+        return {
+            "total": total,
+            "photo": photo,
+            "library": total - photo,
+            "active_users": qs.values("owner_id").distinct().count(),
+            "papers": Paper.objects.filter(created_at__gte=since).count(),
+            "exports": Document.objects.filter(created_at__gte=since).count(),
+        }
+
+    windows = [
+        {"key": "today", "label": "今天", "note": today.strftime("%m月%d日"), **window(today_start)},
+        {"key": "week", "label": "近一周", "note": "含今天 7 天", **window(week_start)},
+        {"key": "month", "label": "近一月", "note": "含今天 30 天", **window(month_start)},
+    ]
+
+    # 近 14 天每日柱状趋势（拍照 / 资料双色堆叠）
+    days = [today - timedelta(days=i) for i in range(13, -1, -1)]
+    daily = {}
+    for created, from_library in Mistake.objects.filter(
+        created_at__gte=_day_start(days[0])
+    ).values_list("created_at", "from_library"):
+        d = timezone.localtime(created).date()
+        bucket = daily.setdefault(d, {"photo": 0, "library": 0})
+        bucket["library" if from_library else "photo"] += 1
+    peak = max((v["photo"] + v["library"] for v in daily.values()), default=0) or 1
+    trend = []
+    for d in days:
+        c = daily.get(d, {"photo": 0, "library": 0})
+        total = c["photo"] + c["library"]
+        trend.append(
+            {
+                "day": d.day,
+                "label": f"{d.month}/{d.day}",
+                "total": total,
+                "photo": c["photo"],
+                "library": c["library"],
+                "pct": round(total * 100 / peak) if total else 0,
+                "is_today": d == today,
+            }
+        )
+    last7 = sum(t["total"] for t in trend[7:])
+    prev7 = sum(t["total"] for t in trend[:7])
+    delta = last7 - prev7
+    delta_pct = (round(abs(delta) * 100 / prev7) if prev7 else (100 if last7 else 0))
+    trend_cmp = {
+        "last7": last7,
+        "prev7": prev7,
+        "delta": delta,
+        "delta_pct": delta_pct,
+        "up": delta > 0,
+        "down": delta < 0,
+        "flat": delta == 0,
+        "first_label": trend[0]["label"],
+        "last_label": trend[-1]["label"],
+    }
+
+    month_mistakes = list(
+        Mistake.objects.filter(created_at__gte=month_start).select_related("subject")
+    )
+    hot_questions = _group_questions(month_mistakes)[:6]
+    favored = _group_questions([m for m in month_mistakes if m.from_library])[:6]
+
+    all_mistakes = Mistake.objects.all()
+    total_all = all_mistakes.count()
+    subject_rows = []
+    for subject in Subject.objects.all().order_by("sort", "id"):
+        total = all_mistakes.filter(subject=subject).count()
+        subject_rows.append(
+            {
+                "name": subject.name,
+                "color": subject.color,
+                "total": total,
+                "known": all_mistakes.filter(subject=subject, status="known").count(),
+                "pct": round(total * 100 / total_all) if total_all else 0,
+            }
+        )
+    subject_rows.sort(key=lambda r: (-r["total"], r["name"]))
+    subject_rows = [r for r in subject_rows if r["total"]]
+
+    user_usage = []
+    for row in user_rows:
+        mine = Mistake.objects.filter(owner_id=row["user"].pk)
+        user_usage.append(
+            {
+                "name": row["profile"].display_name,
+                "username": row["user"].username,
+                "role_label": row["role_label"],
+                "today": mine.filter(created_at__gte=today_start).count(),
+                "week": mine.filter(created_at__gte=week_start).count(),
+                "month": mine.filter(created_at__gte=month_start).count(),
+                "papers": row["paper_total"],
+                "exports": row["export_total"],
+            }
+        )
+
+    return {
+        "today_date": today,
+        "windows": windows,
+        "trend": trend,
+        "trend_cmp": trend_cmp,
+        "hot_questions": hot_questions,
+        "favored": favored,
+        "subject_rows": subject_rows,
+        "user_usage": user_usage,
+    }
+
+
+@login_required
+@manager_required
+def manage_dashboard(request):
+    """管理后台：按 1 用户 → 2 资料 → 3 录题 → 4 错题卷 → 5 使用详情 五块呈现。"""
+    all_mistakes = Mistake.objects.all()
+    total = all_mistakes.count()
+    known = all_mistakes.filter(status="known").count()
+    user_rows = _build_manage_users(request.user)
     return render(
         request,
         "manage_dashboard.html",
         {
             "active_tab": "mine",
-            "total_users": User.objects.count(),
+            "total_users": len(user_rows),
             "total_mistakes": total,
             "total_papers": Paper.objects.count(),
             "total_subjects": Subject.objects.count(),
-            "known_rate": round(
-                all_mistakes.filter(status="known").count() * 100 / total
-            )
-            if total
-            else 0,
-            "subject_rows": subject_rows,
-            "users": users,
-            "latest": all_mistakes[:8],
-            "colors": ["#A78BFA", "#F0663F", "#2FA97A", "#F2A93B", "#8B5CF6"],
+            "known_rate": round(known * 100 / total) if total else 0,
+            "user_rows": user_rows,
+            "library_tree": _build_library_tree(),
+            "record_rows": _build_manage_records(user_rows),
+            "paper_rows": _build_manage_papers(user_rows),
+            "usage": _build_usage_overview(user_rows),
+            "grade_choices": GRADE_CHOICES,
+            "version_choices": VERSION_CHOICES,
+            "role_choices": ROLE_CHOICES,
+            "gender_choices": GENDER_CHOICES,
         },
     )
 
@@ -2066,7 +2480,7 @@ def manage_subject_save(request):
     name = request.POST.get("name", "").strip()
     if not name:
         messages.error(request, "科目名称不能为空")
-        return redirect("notebook:manage")
+        return redirect(_manage_url("m-library"))
     obj, created = Subject.objects.get_or_create(
         name=name,
         defaults={
@@ -2075,7 +2489,7 @@ def manage_subject_save(request):
         },
     )
     messages.success(request, f"科目「{obj.name}」已{'新增' if created else '存在'}")
-    return redirect("notebook:manage")
+    return redirect(_manage_url("m-library"))
 
 
 @login_required
@@ -2088,7 +2502,7 @@ def manage_subject_delete(request, pk):
         messages.success(request, "科目已删除")
     except ProtectedError:
         messages.error(request, "该科目下还有错题，先转移或删除错题再删科目")
-    return redirect("notebook:manage")
+    return redirect(_manage_url("m-library"))
 
 
 @login_required
@@ -2098,12 +2512,261 @@ def manage_user_role(request, pk):
     user = get_object_or_404(User, pk=pk)
     if user.is_superuser:
         messages.warning(request, "超级管理员的角色不能在这里修改")
-        return redirect("notebook:manage")
+        return redirect(_manage_url("m-users"))
     profile, _ = Profile.objects.get_or_create(user=user)
     profile.role = "student" if profile.role == "admin" else "admin"
     profile.save(update_fields=["role"])
     messages.success(request, f"{profile.display_name} 现在是「{profile.get_role_display()}」")
-    return redirect("notebook:manage")
+    return redirect(_manage_url("m-users"))
+
+
+@login_required
+@manager_required
+@require_POST
+def manage_user_add(request):
+    """板块 1：新增用户（账号 + 初始密码 + 角色 + 基本资料）。"""
+    username = (request.POST.get("username") or "").strip()
+    password = (request.POST.get("password") or "").strip()
+    role = request.POST.get("role") or "student"
+    grade = request.POST.get("grade") or GRADE_CHOICES[0][0]
+    gender = request.POST.get("gender") or ""
+    email = (request.POST.get("email") or "").strip()
+    if not username:
+        messages.error(request, "用户名不能为空")
+        return redirect(_manage_url("m-users"))
+    if len(username) > 150 or re.search(r"[\s/@]", username):
+        messages.error(request, "用户名不能带空格、斜杠或 @，最多 150 个字符")
+        return redirect(_manage_url("m-users"))
+    if User.objects.filter(username__iexact=username).exists():
+        messages.error(request, f"用户名「{username}」已经被占用了，换一个吧")
+        return redirect(_manage_url("m-users"))
+    if len(password) < 6:
+        messages.error(request, "新增用户的初始密码至少要 6 位")
+        return redirect(_manage_url("m-users"))
+    user = User.objects.create_user(username=username, password=password, email=email)
+    profile, _ = Profile.objects.get_or_create(user=user)
+    profile.nickname = (request.POST.get("nickname") or "").strip()[:30]
+    profile.school = (request.POST.get("school") or "").strip()[:60]
+    profile.role = role if role in dict(ROLE_CHOICES) else "student"
+    profile.grade = grade if grade in dict(GRADE_CHOICES) else GRADE_CHOICES[0][0]
+    profile.gender = gender if gender in dict(GENDER_CHOICES) else ""
+    profile.save()
+    messages.success(
+        request,
+        f"已添加{profile.get_role_display()}「{profile.display_name}」，登录账号：{username}",
+    )
+    return redirect(_manage_url("m-users"))
+
+
+@login_required
+@manager_required
+@require_POST
+def manage_user_edit(request, pk):
+    """板块 1：编辑用户基本信息，密码留空就不改。"""
+    user = get_object_or_404(User, pk=pk)
+    profile, _ = Profile.objects.get_or_create(user=user)
+    username = (request.POST.get("username") or "").strip()
+    if username and username != user.username:
+        if user.pk == request.user.pk:
+            messages.warning(request, "不能在这里改自己的登录账号，账号名保持原样")
+        elif len(username) > 150 or re.search(r"[\s/@]", username):
+            messages.error(request, "用户名不能带空格、斜杠或 @，修改没有保存")
+            return redirect(_manage_url("m-users"))
+        elif User.objects.filter(username__iexact=username).exclude(pk=user.pk).exists():
+            messages.error(request, f"用户名「{username}」已经被占用了，修改没有保存")
+            return redirect(_manage_url("m-users"))
+        else:
+            user.username = username
+    role = request.POST.get("role")
+    if role in dict(ROLE_CHOICES) and not user.is_superuser and user.pk != request.user.pk:
+        profile.role = role
+    grade = request.POST.get("grade")
+    if grade in dict(GRADE_CHOICES):
+        profile.grade = grade
+    gender = request.POST.get("gender") or ""
+    profile.gender = gender if gender in dict(GENDER_CHOICES) else ""
+    profile.nickname = (request.POST.get("nickname") or "").strip()[:30]
+    profile.school = (request.POST.get("school") or "").strip()[:60]
+    profile.save()
+    user.email = (request.POST.get("email") or "").strip()
+    user.save()
+    password = (request.POST.get("password") or "").strip()
+    if password and len(password) < 6:
+        messages.warning(
+            request, f"「{profile.display_name}」的资料已更新，但新密码不足 6 位，密码没有改"
+        )
+        return redirect(_manage_url("m-users"))
+    if password:
+        user.set_password(password)
+        user.save(update_fields=["password"])
+        if user.pk == request.user.pk:
+            update_session_auth_hash(request, user)
+        messages.success(request, f"「{profile.display_name}」的资料和登录密码已更新")
+    else:
+        messages.success(request, f"「{profile.display_name}」的资料已更新")
+    return redirect(_manage_url("m-users"))
+
+
+@login_required
+@manager_required
+@require_POST
+def manage_user_delete(request, pk):
+    """板块 1：删除用户（连带他名下的错题、试卷、文档、轨迹一起删）。"""
+    user = get_object_or_404(User, pk=pk)
+    if user.pk == request.user.pk:
+        messages.warning(request, "不能删除当前登录的账号")
+        return redirect(_manage_url("m-users"))
+    if user.is_superuser:
+        messages.warning(request, "超级管理员账号不能在这里删除")
+        return redirect(_manage_url("m-users"))
+    profile = getattr(user, "profile", None)
+    name = profile.display_name if profile else user.username
+    user.delete()
+    messages.success(request, f"已删除用户「{name}」以及他名下的错题、试卷和文档")
+    return redirect(_manage_url("m-users"))
+
+
+@login_required
+@manager_required
+@require_POST
+def manage_chapter_save(request):
+    """板块 2：新增 / 编辑章节资料（简介、知识点讲解、随堂练习、视频讲解链接）。"""
+    chapter_id = (request.POST.get("chapter_id") or "").strip()
+    chapter = get_object_or_404(Chapter, pk=chapter_id) if chapter_id.isdigit() else None
+    if chapter:
+        subject = chapter.subject
+    else:
+        try:
+            subject = Subject.objects.get(pk=int(request.POST.get("subject") or 0))
+        except (ValueError, Subject.DoesNotExist):
+            messages.error(request, "请选择所属科目")
+            return redirect(_manage_url("m-library"))
+    anchor = f"lib-s{subject.pk}"
+    title = (request.POST.get("title") or "").strip()[:60]
+    if not title:
+        messages.error(request, "章节名称不能为空")
+        return redirect(_manage_url(anchor))
+    grade = request.POST.get("grade") or (chapter.grade if chapter else GRADE_CHOICES[0][0])
+    if grade not in dict(GRADE_CHOICES):
+        messages.error(request, "请选择有效的年级")
+        return redirect(_manage_url(anchor))
+    version = request.POST.get("version") or (chapter.version if chapter else "renjiao")
+    if version not in dict(VERSION_CHOICES):
+        messages.error(request, "请选择有效的教材版本")
+        return redirect(_manage_url(anchor))
+    video_url = _clean_video_url(request.POST.get("video_url"))
+    if video_url is None:
+        messages.error(request, "视频讲解链接要以 http:// 或 https:// 开头")
+        return redirect(_manage_url(anchor))
+    dup = Chapter.objects.filter(subject=subject, version=version, grade=grade, title=title)
+    if chapter:
+        dup = dup.exclude(pk=chapter.pk)
+    if dup.exists():
+        messages.error(
+            request,
+            f"「{grade} · {dict(VERSION_CHOICES)[version]}」下已经有同名章节「{title}」了",
+        )
+        return redirect(_manage_url(anchor))
+    sort_raw = (request.POST.get("sort") or "").strip()
+    sort = int(sort_raw) if sort_raw.isdigit() else (chapter.sort if chapter else 0)
+    fields = {
+        "title": title,
+        "grade": grade,
+        "version": version,
+        "summary": (request.POST.get("summary") or "").strip()[:120],
+        "content": (request.POST.get("content") or "").strip(),
+        "exercises": _parse_exercises(request.POST.get("exercises")),
+        "video_url": video_url,
+        "sort": sort,
+    }
+    if chapter:
+        for key, value in fields.items():
+            setattr(chapter, key, value)
+        chapter.save()
+        messages.success(request, f"章节「{title}」已更新")
+        anchor = f"lib-c{chapter.pk}"
+    else:
+        chapter = Chapter.objects.create(subject=subject, **fields)
+        messages.success(request, f"已添加章节「{title}」，可以在章节里继续添加小节")
+    return redirect(_manage_url(anchor))
+
+
+@login_required
+@manager_required
+@require_POST
+def manage_chapter_delete(request, pk):
+    """板块 2：删除章节（下面的小节一起删）。"""
+    chapter = get_object_or_404(Chapter, pk=pk)
+    subject_id = chapter.subject_id
+    title = chapter.title
+    chapter.delete()
+    messages.success(request, f"章节「{title}」连同小节一起删掉了")
+    return redirect(_manage_url(f"lib-s{subject_id}"))
+
+
+@login_required
+@manager_required
+@require_POST
+def manage_section_save(request):
+    """板块 2：新增 / 编辑小节（讲解、随堂练习、视频讲解链接）。"""
+    section_id = (request.POST.get("section_id") or "").strip()
+    section = get_object_or_404(Section, pk=section_id) if section_id.isdigit() else None
+    if section:
+        chapter = section.chapter
+    else:
+        try:
+            chapter = Chapter.objects.select_related("subject").get(
+                pk=int(request.POST.get("chapter") or 0)
+            )
+        except (ValueError, Chapter.DoesNotExist):
+            messages.error(request, "没有找到所属章节")
+            return redirect(_manage_url("m-library"))
+    anchor = f"lib-c{chapter.pk}"
+    title = (request.POST.get("title") or "").strip()[:60]
+    if not title:
+        messages.error(request, "小节名称不能为空")
+        return redirect(_manage_url(anchor))
+    video_url = _clean_video_url(request.POST.get("video_url"))
+    if video_url is None:
+        messages.error(request, "视频讲解链接要以 http:// 或 https:// 开头")
+        return redirect(_manage_url(anchor))
+    dup = Section.objects.filter(chapter=chapter, title=title)
+    if section:
+        dup = dup.exclude(pk=section.pk)
+    if dup.exists():
+        messages.error(request, f"这一章下面已经有同名小节「{title}」了")
+        return redirect(_manage_url(anchor))
+    sort_raw = (request.POST.get("sort") or "").strip()
+    sort = int(sort_raw) if sort_raw.isdigit() else (section.sort if section else 0)
+    fields = {
+        "title": title,
+        "content": (request.POST.get("content") or "").strip(),
+        "exercises": _parse_exercises(request.POST.get("exercises")),
+        "video_url": video_url,
+        "sort": sort,
+    }
+    if section:
+        for key, value in fields.items():
+            setattr(section, key, value)
+        section.save()
+        messages.success(request, f"小节「{title}」已更新")
+    else:
+        Section.objects.create(chapter=chapter, **fields)
+        messages.success(request, f"已给「{chapter.title}」添加小节「{title}」")
+    return redirect(_manage_url(anchor))
+
+
+@login_required
+@manager_required
+@require_POST
+def manage_section_delete(request, pk):
+    """板块 2：删除小节。"""
+    section = get_object_or_404(Section, pk=pk)
+    chapter_id = section.chapter_id
+    title = section.title
+    section.delete()
+    messages.success(request, f"小节「{title}」已删除")
+    return redirect(_manage_url(f"lib-c{chapter_id}"))
 
 
 # ---------------------------------------------------------------- 轻量 JSON 接口（自测用）

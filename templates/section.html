@@ -59,10 +59,30 @@
 
 <section class="panel">
   <h3 class="panel-title"><span class="dot-p"></span>相关资料</h3>
-  <div class="res-soon">
-    <svg class="ico"><use href="#i-book"/></svg>
-    <span>这一节的视频讲解还在整理，先看文字讲解和随堂练习。</span>
-  </div>
+  {% if section.video_url %}
+    <a class="video-card" href="{{ section.video_url }}" target="_blank" rel="noopener">
+      <span class="video-play"><svg class="ico"><use href="#i-play"/></svg></span>
+      <span class="video-info">
+        <strong>视频讲解 · {{ section.title }}</strong>
+        <span>点开在新窗口播放</span>
+      </span>
+      <svg class="ico"><use href="#i-next"/></svg>
+    </a>
+  {% elif chapter.video_url %}
+    <a class="video-card" href="{{ chapter.video_url }}" target="_blank" rel="noopener">
+      <span class="video-play"><svg class="ico"><use href="#i-play"/></svg></span>
+      <span class="video-info">
+        <strong>本章视频讲解 · {{ chapter.title }}</strong>
+        <span>点开在新窗口播放</span>
+      </span>
+      <svg class="ico"><use href="#i-next"/></svg>
+    </a>
+  {% else %}
+    <div class="res-soon">
+      <svg class="ico"><use href="#i-book"/></svg>
+      <span>这一节的视频讲解还在整理，先看文字讲解和随堂练习。</span>
+    </div>
+  {% endif %}
 </section>
 
 <div class="chapter-nav">
