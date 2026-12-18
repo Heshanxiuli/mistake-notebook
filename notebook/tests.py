@@ -720,6 +720,31 @@ class UploadAndCrudTests(BaseSetUp):
         for side in ["n", "e", "s", "w"]:
             self.assertIn('class="enh-crop-edge" data-corner="%s"' % side, html)
 
+    def test_clear_image_page_has_history_buttons_and_draggable_notes(self):
+        """清晰图片页：三个历史按钮（全部重置 / 返回上一步 / 返回下一步）+ 批注文字能拖能拉大小。"""
+        self.login()
+        key = self.client.post(
+            reverse("notebook:mistake_capture_upload"),
+            {"image": SimpleUploadedFile("crop.png", PNG_1PX, content_type="image/png")},
+        ).json()["key"]
+
+        html = self.client.get(reverse("notebook:mistake_enhance", args=[key])).content.decode()
+        # 三个按钮都在：重置能点，上一步 / 下一步刚进来时是灰的
+        for label in ["全部重置", "返回上一步", "返回下一步"]:
+            self.assertIn(label, html)
+        self.assertIn('id="act-reset"', html)
+        self.assertIn('id="act-undo" disabled', html)
+        self.assertIn('id="act-redo" disabled', html)
+        self.assertIn('<use href="#i-undo"/>', html)
+        self.assertIn('<use href="#i-redo"/>', html)
+        self.assertIn('<use href="#i-reset"/>', html)
+        # 批注层 + 右下角改大小的把手 + 历史快照栈
+        self.assertIn('id="text-layer"', html)
+        self.assertIn("anno-grip", html)
+        self.assertIn('data-role', html)
+        for hook in ["stepHistory", "applySnapshot", "commit(", "resizing", "textDrag", "anno-grip"]:
+            self.assertIn(hook, html)
+
     def test_clear_image_page_replaces_crop(self):
         """点「确认修改」：画布上改好的图顶替裁剪图，进录入页（录入页不变）。"""
         self.login()

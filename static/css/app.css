@@ -2184,6 +2184,59 @@ select.input:invalid { color: #b6abc9; }
 }
 .enh-tool.is-active .enh-tool-ico { background: var(--brand-600); color: #fff; }
 
+/* 历史三按钮：全部重置 / 返回上一步 / 返回下一步 */
+.enh-history-bar { display: flex; gap: 8px; margin-top: 12px; }
+.enh-act {
+  flex: 1; min-width: 0;
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  height: 40px; padding: 0 4px;
+  border-radius: 13px; border: 1px solid #e6d9ff;
+  background: #fff; color: var(--brand-700);
+  box-shadow: var(--shadow-card);
+  font-size: 12.5px; font-weight: 600; white-space: nowrap;
+  cursor: pointer;
+  transition: transform 0.12s ease, background 0.12s ease, opacity 0.12s ease;
+}
+.enh-act .ico { width: 15px; height: 15px; flex: 0 0 auto; stroke-width: 2.1; }
+.enh-act:active { transform: scale(0.97); background: var(--brand-50); }
+.enh-act[disabled] { opacity: 0.42; cursor: default; box-shadow: none; }
+.enh-act[disabled]:active { transform: none; background: #fff; }
+
+/* 文字批注层：盖在画布上，按住文字拖位置、拉右下角圆点改大小 */
+.text-layer {
+  position: absolute; inset: 0; z-index: 2; overflow: hidden;
+  pointer-events: none;
+}
+.text-layer[hidden] { display: none; }
+.anno {
+  position: absolute;
+  transform: translateY(-50%);
+  padding: 2px 3px;
+  border: 1.5px dashed transparent;
+  border-radius: 7px;
+  color: #7c3aed;
+  font-family: 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', sans-serif;
+  font-weight: 700; line-height: 1.15; white-space: nowrap;
+  -webkit-text-stroke-color: rgba(255, 255, 255, 0.95);
+  paint-order: stroke fill;
+  pointer-events: auto; cursor: move;
+  touch-action: none; user-select: none; -webkit-user-select: none;
+}
+.anno.is-selected {
+  border-color: var(--brand);
+  background: rgba(124, 58, 237, 0.07);
+}
+.anno-grip {
+  display: none;
+  position: absolute; right: -14px; bottom: -14px;
+  width: 26px; height: 26px; border-radius: 50%;
+  background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238b5cf6' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 17 17 7M11.5 7H17v5.5M12.5 17H7v-5.5'/%3E%3C/svg%3E") center / 14px 14px no-repeat;
+  border: 2.5px solid var(--brand-600);
+  box-shadow: 0 4px 10px rgba(124, 58, 237, 0.35);
+  cursor: nwse-resize; touch-action: none;
+}
+.anno.is-selected .anno-grip { display: block; }
+
 /* 裁剪层：盖在画布上，框外压暗，四角圆点拖范围 */
 .crop-layer {
   position: absolute; inset: 0; z-index: 3; touch-action: none;
