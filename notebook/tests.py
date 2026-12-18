@@ -48,6 +48,11 @@ def make_png(width, height):
     return buffer.getvalue()
 
 
+def data_url(raw, mime="image/png"):
+    """把图片字节包成前端 canvas.toDataURL() 那种 dataURL。"""
+    return "data:%s;base64,%s" % (mime, base64.b64encode(raw).decode("ascii"))
+
+
 class BaseSetUp(TestCase):
     def setUp(self):
         self.subject = Subject.objects.create(name="数学", color="#8B5CF6", icon="📐")
@@ -669,8 +674,33 @@ class UploadAndCrudTests(BaseSetUp):
         )
         self.assertEqual(denied.status_code, 302)
 
+    def test_clear_image_page_only_shows_tool_buttons(self):
+        """清晰图片页只摆六个工具按钮 +「确认修改」，原来那一排开关全都撤掉。"""
+        self.login()
+        key = self.client.post(
+            reverse("notebook:mistake_capture_upload"),
+            {"image": SimpleUploadedFile("crop.png", PNG_1PX, content_type="image/png")},
+        ).json()["key"]
+
+        page = self.client.get(reverse("notebook:mistake_enhance", args=[key]))
+        self.assertEqual(page.status_code, 200)
+        html = page.content.decode()
+        for tool in ["保持原图", "智能高清", "去除手写", "裁剪", "左转", "文字批注"]:
+            self.assertIn(tool, html)
+        for old in [
+            "高清扫描", "自动去彩色笔迹", "文字锐化", "确认，去填答案",
+            "enhance-switch", "提亮纸面", "加深文字",
+            'name="deskew"', 'name="drop_ink"', 'name="brightness"',
+            'name="contrast"', 'name="angle"',
+        ]:
+            self.assertNotIn(old, html)
+        self.assertIn("确认修改", html)
+        self.assertIn('id="paint-canvas"', html)
+        self.assertIn('id="crop-layer"', html)
+        self.assertIn(f"/mistakes/new/enhance/{key}/hd/", html)
+
     def test_clear_image_page_replaces_crop(self):
-        """选「清晰图片」：去手写 + 扫描增强，修完直接回录入页，不带题干。"""
+        """点「确认修改」：画布上改好的图顶替裁剪图，进录入页（录入页不变）。"""
         self.login()
         data = self.client.post(
             reverse("notebook:mistake_capture_upload"),
@@ -678,26 +708,84 @@ class UploadAndCrudTests(BaseSetUp):
         ).json()
         key = data["key"]
 
-        page = self.client.get(reverse("notebook:mistake_enhance", args=[key]))
-        self.assertEqual(page.status_code, 200)
-        self.assertContains(page, "自动去彩色笔迹")
-        self.assertContains(page, "高清扫描")
-        self.assertContains(page, "自动摆正")
-        self.assertContains(page, "paint-canvas")
-
+        edited = data_url(make_png(240, 160))
         resp = self.client.post(
-            reverse("notebook:mistake_enhance", args=[key]),
-            {"brightness": "1.1", "contrast": "1.8", "drop_ink": "1", "sharpen": "1", "hd": "1"},
+            reverse("notebook:mistake_enhance", args=[key]), {"image": edited}
         )
         self.assertEqual(resp.status_code, 302)
         self.assertEqual(resp.url, reverse("notebook:mistake_create"))
         keys = self.client.session.get("pending_crops")
         self.assertEqual(len(keys), 1)
         self.assertNotEqual(keys[0], key)
+        self.assertFalse(default_storage.exists(f"crops/{key}.png"))
+        self.assertTrue(default_storage.exists(f"crops/{keys[0]}.png"))
 
         entry = self.client.get(reverse("notebook:mistake_create")).content.decode()
         self.assertIn('class="shot-full"', entry)
         self.assertNotIn("题干已经按图上的文字填好了", entry)
+
+    def test_clear_image_page_without_canvas_keeps_crop(self):
+        """没交画布图（比如页面脚本没跑起来）：不覆盖原图，退回清晰图片页再试。"""
+        self.login()
+        data = self.client.post(
+            reverse("notebook:mistake_capture_upload"),
+            {"image": SimpleUploadedFile("crop.png", PNG_1PX, content_type="image/png")},
+        ).json()
+        key = data["key"]
+        resp = self.client.post(reverse("notebook:mistake_enhance", args=[key]), {})
+        self.assertEqual(resp.status_code, 302)
+        self.assertEqual(resp.url, reverse("notebook:mistake_enhance", args=[key]))
+        self.assertEqual(self.client.session.get("pending_crops"), [key])
+        self.assertTrue(default_storage.exists(f"crops/{key}.png"))
+
+    def test_hd_button_returns_straightened_image(self):
+        """「智能高清」：把当前画布交给后端，自动摆正 + 提亮 + 放大，返回能贴回画布的新图。"""
+        from io import BytesIO
+
+        from PIL import Image, ImageDraw
+
+        self.login()
+        canvas = Image.new("RGB", (900, 700), "#ffffff")
+        draw = ImageDraw.Draw(canvas)
+        for row in range(80, 640, 40):
+            draw.line((60, row, 840, row), fill="#111111", width=4)
+        tilted = canvas.rotate(-4, resample=Image.BICUBIC, expand=False, fillcolor="#ffffff")
+        buffer = BytesIO()
+        tilted.save(buffer, format="PNG")
+
+        key = self.client.post(
+            reverse("notebook:mistake_capture_upload"),
+            {"image": SimpleUploadedFile("crop.png", buffer.getvalue(), content_type="image/png")},
+        ).json()["key"]
+        resp = self.client.post(
+            reverse("notebook:mistake_enhance_hd", args=[key]),
+            {"image": data_url(buffer.getvalue())},
+        )
+        self.assertEqual(resp.status_code, 200)
+        body = resp.json()
+        self.assertTrue(body["ok"])
+        self.assertTrue(body["image"].startswith("data:image/jpeg;base64,"))
+        self.assertAlmostEqual(body["angle"], 4.0, delta=1.2)
+        _head, payload = body["image"].split(",", 1)
+        fixed = Image.open(BytesIO(base64.b64decode(payload)))
+        self.assertGreater(fixed.width, 900)  # 放大 1.5 倍
+        # 只是把处理好的图还给前端，还没覆盖裁剪图，也没偷偷建错题
+        self.assertEqual(self.client.session.get("pending_crops"), [key])
+        self.assertEqual(Mistake.objects.count(), 0)
+
+        # 没带画布就退回用裁剪原图，照样能高清
+        fallback = self.client.post(reverse("notebook:mistake_enhance_hd", args=[key]))
+        self.assertEqual(fallback.status_code, 200)
+        self.assertTrue(fallback.json()["ok"])
+
+        # 只认 POST；没登录不能白蹭
+        self.assertEqual(
+            self.client.get(reverse("notebook:mistake_enhance_hd", args=[key])).status_code,
+            405,
+        )
+        self.client.logout()
+        denied = self.client.post(reverse("notebook:mistake_enhance_hd", args=[key]))
+        self.assertEqual(denied.status_code, 302)
 
     def test_deskew_straightens_rotated_page(self):
         """拍歪的纸：自动摆正要把角度估回来并转正。"""
@@ -723,7 +811,7 @@ class UploadAndCrudTests(BaseSetUp):
         self.assertGreater(fixed.width, 0)
 
     def test_painted_canvas_replaces_the_photo(self):
-        """手动涂抹交上来的画布要真的顶替原图，白刷刷的地方就变白。"""
+        """手涂 / 裁剪 / 左转这些改完的画布交上来，要真的顶替原图，白刷刷的地方就变白。"""
         from io import BytesIO
 
         from PIL import Image
@@ -739,11 +827,9 @@ class UploadAndCrudTests(BaseSetUp):
 
         white = BytesIO()
         Image.new("RGB", (200, 160), "#ffffff").save(white, format="PNG")
-        painted = "data:image/png;base64," + base64.b64encode(white.getvalue()).decode("ascii")
         resp = self.client.post(
             reverse("notebook:mistake_enhance", args=[key]),
-            {"painted": painted, "deskew": "0", "hd": "1", "sharpen": "1",
-             "brightness": "1.0", "contrast": "1.0"},
+            {"image": data_url(white.getvalue(), "image/jpeg")},
         )
         self.assertEqual(resp.status_code, 302)
 

@@ -471,8 +471,8 @@ def _enhance_image(
     return image, used_angle
 
 
-def _decode_painted(raw):
-    """前端涂抹后 canvas 导出的 data:image/...，转成字节。"""
+def _decode_data_url(raw):
+    """前端画布导出的 data:image/...，转成字节。"""
     if not raw or not raw.startswith("data:image/"):
         return None
     try:
@@ -482,9 +482,22 @@ def _decode_painted(raw):
         return None
 
 
+def _save_as_png(raw):
+    """前端交上来的图片字节统一转成 PNG（裁剪图都按 PNG 存）。"""
+    from PIL import Image
+
+    image = Image.open(BytesIO(raw))
+    image.load()
+    if image.mode != "RGB":
+        image = image.convert("RGB")
+    buffer = BytesIO()
+    image.save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
 @login_required
 def mistake_enhance(request, key):
-    """「清晰图片」：去手写彩色笔迹 + 扫描增强，修完直接回录入页（不自动提题干）。"""
+    """「清晰图片」：保持原图 / 智能高清 / 去除手写 / 裁剪 / 左转 / 文字批注，改完回录入页。"""
     if not _CROP_KEY_RE.match(key):
         raise Http404("图片不存在")
     path = f"crops/{key}.png"
@@ -493,43 +506,19 @@ def mistake_enhance(request, key):
 
     back = reverse("notebook:mistake_create")
     if request.method == "POST":
+        # 画布上改好的整张图（dataURL）；没带就不能瞎覆盖原图
+        raw = _decode_data_url(request.POST.get("image"))
         try:
-            brightness = float(request.POST.get("brightness") or 1.06)
-            contrast = float(request.POST.get("contrast") or 1.5)
-        except ValueError:
-            brightness, contrast = 1.06, 1.5
-        brightness = min(max(brightness, 0.8), 1.4)
-        contrast = min(max(contrast, 1.0), 2.4)
-        drop_ink = 1 if request.POST.get("drop_ink") in ("1", "on") else 0
-        sharpen = 1 if request.POST.get("sharpen") in ("1", "on") else 0
-        scale = 1.5 if request.POST.get("hd") in ("1", "on") else 1.0
-        deskew = 1 if request.POST.get("deskew") in ("1", "on") else 0
-        try:
-            angle = float(request.POST.get("angle") or 0)
-        except ValueError:
-            angle = 0.0
-        angle = min(max(angle, -12.0), 12.0)
-
-        # 前端涂抹过就用手涂后的图，没涂就用原图
-        painted = _decode_painted(request.POST.get("painted"))
-        if painted:
-            raw = painted
-        else:
-            with default_storage.open(path, "rb") as fh:
-                raw = fh.read()
-        try:
-            image, used_angle = _enhance_image(
-                raw, brightness, contrast, sharpen, drop_ink, scale, deskew, angle
-            )
-            buffer = BytesIO()
-            image.save(buffer, format="PNG")
+            if not raw:
+                raise ValueError("missing image")
+            png = _save_as_png(raw)
         except Exception:
-            messages.error(request, "这张图修不动（可能格式有问题），换一张试试")
-            return redirect(back)
+            messages.error(request, "没收到修改后的图片，再点一次「确认修改」试试")
+            return redirect(reverse("notebook:mistake_enhance", args=[key]))
 
         new_key = uuid.uuid4().hex
-        default_storage.save(f"crops/{new_key}.png", ContentFile(buffer.getvalue()))
-        # 主图位置换成修好的那张，补充图顺序不动
+        default_storage.save(f"crops/{new_key}.png", ContentFile(png))
+        # 主图位置换成改好的那张，补充图顺序不动
         keys = [
             new_key if old == key else old
             for old in (request.session.get("pending_crops") or [])
@@ -539,12 +528,7 @@ def mistake_enhance(request, key):
             default_storage.delete(path)
         except OSError:
             pass
-        if used_angle:
-            messages.success(
-                request, f"图片摆正了 {abs(used_angle):.1f}° 并做完了扫描增强，接着填科目和答案就行"
-            )
-        else:
-            messages.success(request, "图片已经做完扫描增强，接着填科目和答案就行")
+        messages.success(request, "图片已经改好了，接着填科目和答案就行")
         return redirect(back)
 
     return render(
@@ -556,6 +540,38 @@ def mistake_enhance(request, key):
             "url": reverse("notebook:mistake_crop_photo", args=[key]),
         },
     )
+
+
+@login_required
+@require_POST
+def mistake_enhance_hd(request, key):
+    """清晰图片页的「智能高清」：自动摆正 + 提亮 + 放大 + 锐化，处理好的图还给前端贴回画布。
+
+    优先处理前端传来的当前画面（可能已经手涂 / 裁剪 / 左转过）；没带就用裁剪原图。
+    """
+    if not _CROP_KEY_RE.match(key):
+        raise Http404("图片不存在")
+    raw = _decode_data_url(request.POST.get("image"))
+    if not raw:
+        path = f"crops/{key}.png"
+        if not default_storage.exists(path):
+            return JsonResponse(
+                {"ok": False, "error": "题目图片已经不在了，退回去重新拍一张"}, status=400
+            )
+        with default_storage.open(path, "rb") as fh:
+            raw = fh.read()
+    try:
+        image, used_angle = _enhance_image(
+            raw, brightness=1.06, contrast=1.5, sharpen=1, drop_ink=0, scale=1.5, deskew=1
+        )
+        buffer = BytesIO()
+        image.save(buffer, format="JPEG", quality=88)
+    except Exception:
+        return JsonResponse(
+            {"ok": False, "error": "这张图处理不了（可能格式有问题），换一张试试"}, status=400
+        )
+    data_url = "data:image/jpeg;base64," + base64.b64encode(buffer.getvalue()).decode("ascii")
+    return JsonResponse({"ok": True, "image": data_url, "angle": round(used_angle, 1)})
 
 
 @login_required

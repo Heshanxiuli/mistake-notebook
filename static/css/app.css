@@ -2081,21 +2081,41 @@ select.input:invalid { color: #b6abc9; }
 .ai-answer-btn.is-busy .ico { animation: ai-spin 1.1s linear infinite; }
 @keyframes ai-spin { to { transform: rotate(360deg); } }
 
-/* 清晰图片页 */
-.enhance-screen { padding-bottom: 120px; }
+/* 清晰图片页：画布 + 六个工具按钮 +「确认修改」 */
+.enhance-screen { padding-bottom: 128px; }
 .enhance-stage {
+  position: relative;
   border-radius: var(--r-lg); overflow: hidden; background: #fff;
   box-shadow: var(--shadow-card); margin-bottom: 10px;
 }
-.enhance-stage img { width: 100%; display: block; }
 .enhance-stage canvas {
-  width: 100%; display: block; touch-action: none; cursor: crosshair;
+  width: 100%; display: block; touch-action: none;
   background: #fff;
 }
-/* 涂抹工具条：笔刷 + 撤销 / 清空 */
+.enhance-tip { margin: 2px 2px 12px; align-items: flex-start; line-height: 1.5; }
+.enhance-tip .ico { flex: 0 0 auto; margin-top: 1px; }
+
+/* 智能高清处理中：盖在画面上的一层 */
+.enhance-busy {
+  position: absolute; inset: 0; z-index: 5;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 8px; background: rgba(255, 255, 255, 0.78);
+  color: var(--brand-700); font-size: 12.5px; font-weight: 700;
+}
+.enhance-busy[hidden] { display: none; }
+.enhance-busy .spin {
+  width: 22px; height: 22px; border-radius: 50%;
+  border: 2.5px solid #d9c8ff; border-top-color: var(--brand-600);
+  animation: ai-spin 0.9s linear infinite;
+}
+
+/* 工具面板（选了某个工具才出现：笔刷 / 裁剪确认 / 批注输入） */
+.tool-panel { margin: 0 0 12px; }
+.tool-panel[hidden] { display: none; }
 .paint-bar {
   display: flex; align-items: center; gap: 10px;
-  margin: 6px 2px 12px;
+  padding: 8px 12px; border-radius: 14px;
+  background: #fff; box-shadow: var(--shadow-card);
 }
 .paint-bar .ico { width: 16px; height: 16px; color: var(--brand-600); flex: 0 0 auto; }
 .paint-bar .brush { flex: 1; accent-color: var(--brand-600); }
@@ -2105,19 +2125,72 @@ select.input:invalid { color: #b6abc9; }
   color: var(--brand-700); font-size: 12.5px; cursor: pointer;
 }
 .paint-btn:active { background: var(--brand-50); }
-.enhance-opts {
-  display: flex; flex-direction: column; gap: 8px; margin: 4px 0 14px;
+.crop-bar { display: flex; gap: 10px; }
+.crop-bar .btn { flex: 1; }
+.text-bar { display: flex; align-items: center; gap: 8px; }
+.text-bar input {
+  flex: 1; min-width: 0; height: 40px; padding: 0 15px;
+  border-radius: 999px; border: 1px solid #e3d7ff; background: #fff;
+  font-size: 13px; color: var(--ink); outline: none;
 }
-.enhance-switch {
-  display: flex; align-items: center; gap: 10px;
-  padding: 12px 14px; border-radius: 14px;
-  background: #fff; box-shadow: var(--shadow-card);
+.text-bar input:focus {
+  border-color: var(--brand-600);
+  box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.14);
 }
-.enhance-switch input {
-  width: 18px; height: 18px; accent-color: var(--brand-600); flex: 0 0 auto;
+
+/* 六个工具按钮：3 列 2 行 */
+.enh-tool-grid {
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px;
 }
-.enhance-switch span { font-size: 13.5px; color: var(--ink); }
-.enhance-switch small { margin-left: auto; font-size: 11px; color: #8b7aa8; }
-.enhance-range {
-  width: 100%; accent-color: var(--brand-600); margin: 4px 0 12px;
+.enh-tool {
+  display: flex; flex-direction: column; align-items: center; gap: 6px;
+  height: auto;
+  padding: 11px 4px 9px;
+  border-radius: 16px; border: 1.5px solid transparent;
+  background: #fff; color: var(--ink-2);
+  box-shadow: var(--shadow-card);
+  font-size: 12.5px; font-weight: 600;
+  cursor: pointer;
+  transition: transform 0.12s ease, background 0.12s ease, border-color 0.12s ease;
 }
+.enh-tool:active { transform: scale(0.97); }
+.enh-tool .enh-tool-ico {
+  width: 34px; height: 34px; border-radius: 12px;
+  display: grid; place-items: center;
+  background: var(--brand-50); color: var(--brand-600);
+  transition: background 0.12s ease, color 0.12s ease;
+}
+.enh-tool .enh-tool-ico .ico { width: 19px; height: 19px; }
+.enh-tool.is-active {
+  border-color: var(--brand-600);
+  background: var(--brand-50);
+  color: var(--brand-700);
+}
+.enh-tool.is-active .enh-tool-ico { background: var(--brand-600); color: #fff; }
+
+/* 裁剪层：盖在画布上，框外压暗，四角圆点拖范围 */
+.crop-layer {
+  position: absolute; inset: 0; z-index: 3; touch-action: none;
+}
+.crop-layer[hidden] { display: none; }
+.enh-crop-box {
+  position: absolute;
+  border: 2px solid var(--brand-600);
+  box-shadow: 0 0 0 2000px rgba(36, 22, 74, 0.48);
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.55) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.55) 1px, transparent 1px);
+  background-size: 33.33% 33.33%;
+  cursor: move;
+  touch-action: none;
+}
+.enh-crop-handle {
+  position: absolute; width: 26px; height: 26px; border-radius: 50%;
+  background: #fff; border: 3px solid var(--brand-600);
+  box-shadow: 0 4px 10px rgba(124, 58, 237, 0.35);
+  touch-action: none;
+}
+.enh-crop-handle[data-corner="nw"] { left: -14px; top: -14px; cursor: nwse-resize; }
+.enh-crop-handle[data-corner="ne"] { right: -14px; top: -14px; cursor: nesw-resize; }
+.enh-crop-handle[data-corner="sw"] { left: -14px; bottom: -14px; cursor: nesw-resize; }
+.enh-crop-handle[data-corner="se"] { right: -14px; bottom: -14px; cursor: nwse-resize; }

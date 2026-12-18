@@ -13,157 +13,388 @@
 {% endblock %}
 
 {% block content %}
-<main class="enhance-screen" id="enhance-screen">
-  <div class="enhance-stage">
-    <canvas id="paint-canvas" aria-label="涂抹修改图片"></canvas>
+<main class="enhance-screen" id="enhance-screen"
+      data-src="{{ url }}"
+      data-hd-url="{% url 'notebook:mistake_enhance_hd' key=key %}">
+  <div class="enhance-stage" id="enhance-stage">
+    <canvas id="paint-canvas" aria-label="题目图片编辑区"></canvas>
+    <!-- 裁剪层：盖在画布上的一层，四角圆点拖范围，框里按住能整体挪 -->
+    <div class="crop-layer" id="crop-layer" hidden>
+      <div class="enh-crop-box" id="crop-box">
+        <span class="enh-crop-handle" data-corner="nw"></span>
+        <span class="enh-crop-handle" data-corner="ne"></span>
+        <span class="enh-crop-handle" data-corner="sw"></span>
+        <span class="enh-crop-handle" data-corner="se"></span>
+      </div>
+    </div>
+    <div class="enhance-busy" id="enhance-busy" hidden>
+      <span class="spin"></span>
+      正在智能高清处理…
+    </div>
   </div>
 
-  <p class="quick-tip">
+  <p class="quick-tip enhance-tip">
     <svg class="ico"><use href="#i-info"/></svg>
-    想擦掉哪一笔就直接在图上按住拖，笔刷是纸白的，盖住就行；涂错了能撤销
+    <span id="enhance-tip-text">点下面的工具修一修，满意了点右下角「确认修改」</span>
   </p>
 
-  <div class="paint-bar">
-    <svg class="ico"><use href="#i-edit"/></svg>
-    <input class="brush" type="range" id="brush-size" min="8" max="80" step="2" value="26"
-           aria-label="笔刷大小">
-    <button class="paint-btn" type="button" id="paint-undo">撤销</button>
-    <button class="paint-btn" type="button" id="paint-clear">清空</button>
+  <!-- 去除手写：白笔涂抹 -->
+  <div class="tool-panel" id="panel-erase" hidden>
+    <div class="paint-bar">
+      <svg class="ico"><use href="#i-edit"/></svg>
+      <input class="brush" type="range" id="brush-size" min="8" max="80" step="2" value="26"
+             aria-label="笔刷大小">
+      <button class="paint-btn" type="button" id="paint-undo">撤销</button>
+      <button class="paint-btn" type="button" id="paint-clear">清空</button>
+    </div>
   </div>
 
-  <form method="post" id="enhance-form">
-    {% csrf_token %}
-    <input type="hidden" name="painted" id="painted" value="">
-    <div class="enhance-opts">
-      <label class="enhance-switch">
-        <input type="checkbox" name="deskew" value="1" checked>
-        <span>自动摆正</span>
-        <small>拍歪了先扶正再增强</small>
-      </label>
-      <label class="enhance-switch">
-        <input type="checkbox" name="hd" value="1" checked>
-        <span>高清扫描</span>
-        <small>放大 1.5 倍，打印不糊</small>
-      </label>
-      <label class="enhance-switch">
-        <input type="checkbox" name="sharpen" value="1" checked>
-        <span>文字锐化</span>
-        <small>笔画边缘更利落</small>
-      </label>
-      <label class="enhance-switch">
-        <input type="checkbox" name="drop_ink" value="1">
-        <span>自动去彩色笔迹</span>
-        <small>红蓝笔一刀切，容易误伤，默认关</small>
-      </label>
+  <!-- 裁剪：选好范围后应用 / 取消 -->
+  <div class="tool-panel" id="panel-crop" hidden>
+    <div class="crop-bar">
+      <button class="btn btn-ghost btn-sm" type="button" id="crop-cancel">取消</button>
+      <button class="btn btn-primary btn-sm" type="button" id="crop-apply">
+        <svg class="ico"><use href="#i-check"/></svg>
+        应用裁剪
+      </button>
     </div>
+  </div>
 
-    <div class="detail-label">手动摆正角度 <span class="small muted">（0 就是自动判断）</span></div>
-    <input class="enhance-range" type="range" name="angle" min="-10" max="10"
-           step="0.5" value="0" id="range-angle">
+  <!-- 文字批注：先打字再点图上位置 -->
+  <div class="tool-panel" id="panel-text" hidden>
+    <div class="text-bar">
+      <input type="text" id="text-input" maxlength="30" autocomplete="off"
+             placeholder="输入批注文字，再点图上要放的位置">
+      <button class="paint-btn" type="button" id="text-undo">撤销</button>
+    </div>
+  </div>
 
-    <div class="detail-label">提亮纸面</div>
-    <input class="enhance-range" type="range" name="brightness" min="0.9" max="1.3"
-           step="0.02" value="1.06" id="range-brightness">
-    <div class="detail-label">加深文字</div>
-    <input class="enhance-range" type="range" name="contrast" min="1" max="2.2"
-           step="0.05" value="1.5" id="range-contrast">
+  <div class="enh-tool-grid" id="tool-grid">
+    <button class="enh-tool" type="button" data-tool="keep" id="tool-keep">
+      <span class="enh-tool-ico"><svg class="ico"><use href="#i-image"/></svg></span>
+      <span>保持原图</span>
+    </button>
+    <button class="enh-tool" type="button" data-tool="hd" id="tool-hd">
+      <span class="enh-tool-ico"><svg class="ico"><use href="#i-sparkle"/></svg></span>
+      <span>智能高清</span>
+    </button>
+    <button class="enh-tool" type="button" data-tool="erase" id="tool-erase">
+      <span class="enh-tool-ico"><svg class="ico"><use href="#i-edit"/></svg></span>
+      <span>去除手写</span>
+    </button>
+    <button class="enh-tool" type="button" data-tool="crop" id="tool-crop">
+      <span class="enh-tool-ico"><svg class="ico"><use href="#i-crop"/></svg></span>
+      <span>裁剪</span>
+    </button>
+    <button class="enh-tool" type="button" data-tool="rotate" id="tool-rotate">
+      <span class="enh-tool-ico"><svg class="ico"><use href="#i-rotate-left"/></svg></span>
+      <span>左转</span>
+    </button>
+    <button class="enh-tool" type="button" data-tool="text" id="tool-text">
+      <span class="enh-tool-ico"><svg class="ico"><use href="#i-text"/></svg></span>
+      <span>文字批注</span>
+    </button>
+  </div>
 
-    <p class="small muted" style="margin:10px 0 0;text-align:center;">
-      图上看到的是涂抹效果；提亮、摆正这些点「确认」后按真实参数再画一遍
-    </p>
+  <form method="post" id="enhance-form" hidden>
+    {% csrf_token %}
+    <input type="hidden" name="image" id="edited-image" value="">
   </form>
 
   <div class="float-bar no-tab pair">
     <a class="btn btn-ghost" href="{% url 'notebook:mistake_create' %}">取消</a>
-    <button class="btn btn-primary" type="submit" form="enhance-form">
+    <button class="btn btn-primary" type="submit" form="enhance-form" id="enhance-submit">
       <svg class="ico"><use href="#i-check"/></svg>
-      确认，去填答案
+      确认修改
     </button>
   </div>
 </main>
 
 <script>
 (function () {
+  var root = document.getElementById("enhance-screen");
   var canvas = document.getElementById("paint-canvas");
-  if (!canvas) return;
+  if (!root || !canvas) return;
   var ctx = canvas.getContext("2d");
-  var brush = document.getElementById("brush-size");
-  var undo = document.getElementById("paint-undo");
-  var clear = document.getElementById("paint-clear");
-  var brightness = document.getElementById("range-brightness");
-  var contrast = document.getElementById("range-contrast");
+  var stage = document.getElementById("enhance-stage");
+  var tipText = document.getElementById("enhance-tip-text");
+  var busyMask = document.getElementById("enhance-busy");
   var form = document.getElementById("enhance-form");
-  var painted = document.getElementById("painted");
+  var editedInput = document.getElementById("edited-image");
+  var csrfInput = form.querySelector('input[name="csrfmiddlewaretoken"]');
+  var hdUrl = root.getAttribute("data-hd-url") || "";
+  var srcUrl = root.getAttribute("data-src") || "";
 
-  var strokes = [];
+  // 画布最长边上限：够打印，又不至于把提交的 dataURL 撑得太大
+  var MAX_SIDE = 2200;
+  var TIPS = {
+    "": "点下面的工具修一修，满意了点右下角「确认修改」",
+    erase: "按住手写笔迹拖过去，用纸白色把它盖住；涂错了点上面的「撤销」",
+    crop: "拖动四个圆点选出要保留的范围，好了点「应用裁剪」",
+    text: "先在下面输入框里打好字，再点图片上要放的位置"
+  };
+
+  // doc 是当前已经「定稿」的底图；涂抹笔迹和文字批注是叠在底图上的待定层
+  var doc = document.createElement("canvas");
+  var docCtx = doc.getContext("2d");
+  var original = new Image();
+  var strokes = [];   // { size, points: [[x, y], ...] } 白笔涂抹，坐标是画布像素
+  var texts = [];     // { text, x, y, size } 文字批注
+  var mode = "";      // "" | "erase" | "crop" | "text"
+  var busy = false;
   var drawing = false;
   var current = null;
-  var base = new Image();
 
-  base.onload = function () {
-    // 上限 1800px：够打印，又不至于把 canvas 的 dataURL 撑成好几兆
-    var limit = 1800;
-    var scale = Math.min(1, limit / Math.max(base.naturalWidth, base.naturalHeight));
-    canvas.width = Math.round(base.naturalWidth * scale);
-    canvas.height = Math.round(base.naturalHeight * scale);
-    redraw();
+  var brush = document.getElementById("brush-size");
+  var textInput = document.getElementById("text-input");
+  var undoBtn = document.getElementById("paint-undo");
+  var clearBtn = document.getElementById("paint-clear");
+  var textUndo = document.getElementById("text-undo");
+  var cropLayer = document.getElementById("crop-layer");
+  var cropBox = document.getElementById("crop-box");
+  var cropApply = document.getElementById("crop-apply");
+  var cropCancel = document.getElementById("crop-cancel");
+  var toolBtns = root.querySelectorAll(".enh-tool[data-tool]");
+  var panels = {
+    erase: document.getElementById("panel-erase"),
+    crop: document.getElementById("panel-crop"),
+    text: document.getElementById("panel-text")
   };
-  base.src = "{{ url|escapejs }}";
+
+  function tip(text) {
+    if (tipText) tipText.textContent = text;
+  }
+
+  // ---------------------------------------------------------------- 底图
+  function setDoc(source) {
+    var w = source.naturalWidth || source.width;
+    var h = source.naturalHeight || source.height;
+    if (!w || !h) return;
+    var scale = Math.min(1, MAX_SIDE / Math.max(w, h));
+    doc.width = Math.max(1, Math.round(w * scale));
+    doc.height = Math.max(1, Math.round(h * scale));
+    docCtx.clearRect(0, 0, doc.width, doc.height);
+    docCtx.drawImage(source, 0, 0, doc.width, doc.height);
+    strokes = [];
+    texts = [];
+    canvas.width = doc.width;
+    canvas.height = doc.height;
+    redraw();
+  }
+
+  function drawStroke(g, stroke) {
+    if (!stroke.points.length) return;
+    g.strokeStyle = "#ffffff";
+    g.fillStyle = "#ffffff";
+    g.lineWidth = stroke.size;
+    g.lineCap = "round";
+    g.lineJoin = "round";
+    if (stroke.points.length === 1) {
+      g.beginPath();
+      g.arc(stroke.points[0][0], stroke.points[0][1], stroke.size / 2, 0, Math.PI * 2);
+      g.fill();
+      return;
+    }
+    g.beginPath();
+    g.moveTo(stroke.points[0][0], stroke.points[0][1]);
+    for (var i = 1; i < stroke.points.length; i += 1) {
+      g.lineTo(stroke.points[i][0], stroke.points[i][1]);
+    }
+    g.stroke();
+  }
+
+  function drawText(g, item) {
+    g.save();
+    g.font = "700 " + item.size + "px 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', sans-serif";
+    g.textBaseline = "middle";
+    g.lineJoin = "round";
+    g.lineWidth = Math.max(3, item.size * 0.18);
+    g.strokeStyle = "rgba(255, 255, 255, 0.95)";
+    g.strokeText(item.text, item.x, item.y);
+    g.fillStyle = "#7c3aed";
+    g.fillText(item.text, item.x, item.y);
+    g.restore();
+  }
 
   function redraw() {
-    if (!canvas.width) return;
+    if (!doc.width) return;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(base, 0, 0, canvas.width, canvas.height);
-    strokes.forEach(drawStroke);
+    ctx.drawImage(doc, 0, 0);
+    strokes.forEach(function (stroke) { drawStroke(ctx, stroke); });
+    texts.forEach(function (item) { drawText(ctx, item); });
   }
 
-  function drawStroke(stroke) {
-    if (!stroke.points.length) return;
-    ctx.strokeStyle = "#ffffff";
-    ctx.fillStyle = "#ffffff";
-    ctx.lineWidth = stroke.size;
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-    ctx.beginPath();
-    ctx.moveTo(stroke.points[0][0], stroke.points[0][1]);
-    for (var i = 1; i < stroke.points.length; i += 1) {
-      ctx.lineTo(stroke.points[i][0], stroke.points[i][1]);
-    }
-    if (stroke.points.length === 1) {
-      ctx.arc(stroke.points[0][0], stroke.points[0][1], stroke.size / 2, 0, Math.PI * 2);
-      ctx.fill();
-    } else {
-      ctx.stroke();
-    }
+  // 把底图 + 涂抹 + 批注合成到一张临时画布（不破坏当前状态）
+  function flattened() {
+    var flat = document.createElement("canvas");
+    flat.width = doc.width;
+    flat.height = doc.height;
+    var g = flat.getContext("2d");
+    g.drawImage(doc, 0, 0);
+    strokes.forEach(function (stroke) { drawStroke(g, stroke); });
+    texts.forEach(function (item) { drawText(g, item); });
+    return flat;
   }
 
-  function toCanvas(event) {
+  function toCanvasPx(event) {
     var rect = canvas.getBoundingClientRect();
     return [
-      (event.clientX - rect.left) * canvas.width / rect.width,
-      (event.clientY - rect.top) * canvas.height / rect.height
+      (event.clientX - rect.left) * canvas.width / (rect.width || 1),
+      (event.clientY - rect.top) * canvas.height / (rect.height || 1)
     ];
   }
 
-  function brushSize() {
+  function brushPx() {
     var rect = canvas.getBoundingClientRect();
-    return parseFloat(brush.value) * (rect.width ? canvas.width / rect.width : 1);
+    var value = parseFloat(brush.value) || 26;
+    return rect.width ? value * canvas.width / rect.width : value;
   }
 
+  function textSize() {
+    return Math.max(20, Math.round(doc.width * 0.05));
+  }
+
+  // ---------------------------------------------------------------- 工具切换
+  function setMode(next) {
+    if (busy) return;
+    mode = mode === next ? "" : next;
+    Object.keys(panels).forEach(function (name) {
+      if (panels[name]) panels[name].hidden = mode !== name;
+    });
+    if (cropLayer) cropLayer.hidden = mode !== "crop";
+    Array.prototype.forEach.call(toolBtns, function (btn) {
+      btn.classList.toggle("is-active", btn.getAttribute("data-tool") === mode);
+    });
+    canvas.style.cursor = mode === "erase" ? "crosshair" : (mode === "text" ? "text" : "default");
+    if (mode === "crop") {
+      crop = { l: 0.05, t: 0.05, r: 0.95, b: 0.95 };
+      renderCrop();
+    }
+    tip(TIPS[mode] || TIPS[""]);
+  }
+
+  function finishBusy() {
+    busy = false;
+    if (busyMask) busyMask.hidden = true;
+  }
+
+  // 保持原图：丢掉所有修改，回到刚框选的那张
+  function resetOriginal() {
+    if (busy || !original.naturalWidth) return;
+    setMode("");
+    setDoc(original);
+    tip("已经换回刚框选的原图了，接着用下面的工具也行");
+  }
+
+  // 左转：整张逆时针转 90°
+  function rotateLeft() {
+    if (busy || !doc.width) return;
+    var flat = flattened();
+    var next = document.createElement("canvas");
+    next.width = flat.height;
+    next.height = flat.width;
+    var g = next.getContext("2d");
+    g.translate(0, next.height);
+    g.rotate(-Math.PI / 2);
+    g.drawImage(flat, 0, 0);
+    setDoc(next);
+    if (mode === "crop") {
+      crop = { l: 0.05, t: 0.05, r: 0.95, b: 0.95 };
+      renderCrop();
+    }
+    tip("已经向左转了 90°；转多了可以点「保持原图」从头来");
+  }
+
+  // 智能高清：把当前画面交给后端，自动摆正 + 提亮 + 放大 + 锐化
+  function runHd() {
+    if (busy || !doc.width || !hdUrl) return;
+    busy = true;
+    if (busyMask) busyMask.hidden = false;
+    var dataUrl = flattened().toDataURL("image/jpeg", 0.9);
+    var fd = new FormData();
+    fd.append("csrfmiddlewaretoken", csrfInput ? csrfInput.value : "");
+    fd.append("image", dataUrl);
+    fetch(hdUrl, {
+      method: "POST",
+      body: fd,
+      credentials: "same-origin",
+      headers: {
+        "X-CSRFToken": csrfInput ? csrfInput.value : "",
+        "X-Requested-With": "XMLHttpRequest"
+      }
+    })
+      .then(function (res) { return res.json(); })
+      .then(function (data) {
+        if (!data.ok) throw new Error(data.error || "智能高清没成功，再点一次试试");
+        return new Promise(function (resolve, reject) {
+          var img = new Image();
+          img.onload = function () { resolve({ img: img, angle: parseFloat(data.angle) || 0 }); };
+          img.onerror = function () { reject(new Error("处理后的图片读不出来，再点一次试试")); };
+          img.src = data.image;
+        });
+      })
+      .then(function (result) {
+        setDoc(result.img);
+        if (mode === "crop") {
+          crop = { l: 0.05, t: 0.05, r: 0.95, b: 0.95 };
+          renderCrop();
+        }
+        finishBusy();
+        var angle = result.angle;
+        var note = "智能高清做好了：纸面提亮、字迹更清晰";
+        if (angle && Math.abs(angle) >= 0.5) {
+          note = "智能高清做好了：拍歪的 " + Math.abs(angle).toFixed(1) + "° 已经扶正，纸面提亮、字迹更清晰";
+        }
+        tip(note);
+      })
+      .catch(function (err) {
+        finishBusy();
+        tip((err && err.message) || "网络开小差了，智能高清没成功，再点一次试试");
+      });
+  }
+
+  // ---------------------------------------------------------------- 工具按钮
+  Array.prototype.forEach.call(toolBtns, function (btn) {
+    btn.addEventListener("click", function () {
+      if (busy) return;
+      var tool = btn.getAttribute("data-tool");
+      if (tool === "keep") { resetOriginal(); return; }
+      if (tool === "hd") { runHd(); return; }
+      if (tool === "rotate") { rotateLeft(); return; }
+      setMode(tool);
+    });
+  });
+
+  // ---------------------------------------------------------------- 去除手写（白笔涂抹）
   canvas.addEventListener("pointerdown", function (event) {
-    if (!canvas.width) return;
-    event.preventDefault();
-    canvas.setPointerCapture(event.pointerId);
-    drawing = true;
-    current = { size: brushSize(), points: [toCanvas(event)] };
-    strokes.push(current);
-    drawStroke(current);
+    if (!doc.width || busy) return;
+    if (mode === "erase") {
+      event.preventDefault();
+      try { canvas.setPointerCapture(event.pointerId); } catch (err) {}
+      drawing = true;
+      current = { size: brushPx(), points: [toCanvasPx(event)] };
+      strokes.push(current);
+      drawStroke(ctx, current);
+    } else if (mode === "text") {
+      event.preventDefault();
+      var value = (textInput.value || "").trim();
+      if (!value) {
+        tip("先在下面输入框里写好批注文字，再点图上要放的位置");
+        textInput.focus();
+        return;
+      }
+      var point = toCanvasPx(event);
+      texts.push({ text: value, x: point[0], y: point[1], size: textSize() });
+      textInput.value = "";
+      redraw();
+      tip("批注已经写上去了；想挪位置就点「撤销」再重新点一下");
+    }
   });
 
   canvas.addEventListener("pointermove", function (event) {
-    if (!drawing || !current) return;
+    if (!drawing || !current || mode !== "erase") return;
     event.preventDefault();
-    var point = toCanvas(event);
+    var point = toCanvasPx(event);
     var last = current.points[current.points.length - 1];
     current.points.push(point);
     ctx.strokeStyle = "#ffffff";
@@ -176,35 +407,140 @@
     ctx.stroke();
   });
 
-  function stop() {
+  function stopDraw() {
     drawing = false;
     current = null;
   }
-  canvas.addEventListener("pointerup", stop);
-  canvas.addEventListener("pointercancel", stop);
-  canvas.addEventListener("pointerleave", function () { if (drawing) stop(); });
+  canvas.addEventListener("pointerup", stopDraw);
+  canvas.addEventListener("pointercancel", stopDraw);
+  canvas.addEventListener("pointerleave", function () { if (drawing) stopDraw(); });
 
-  undo.addEventListener("click", function () {
+  undoBtn.addEventListener("click", function () {
+    if (!strokes.length) return;
     strokes.pop();
     redraw();
   });
-  clear.addEventListener("click", function () {
+  clearBtn.addEventListener("click", function () {
+    if (!strokes.length) return;
     strokes = [];
     redraw();
   });
 
-  function preview() {
-    canvas.style.filter =
-      "brightness(" + brightness.value + ") contrast(" + contrast.value + ")";
-  }
-  brightness.addEventListener("input", preview);
-  contrast.addEventListener("input", preview);
-  preview();
-
-  form.addEventListener("submit", function () {
-    // 涂过才把画布交上去；没涂就还是原图 + 服务器上的增强
-    painted.value = strokes.length ? canvas.toDataURL("image/jpeg", 0.92) : "";
+  textUndo.addEventListener("click", function () {
+    if (!texts.length) return;
+    texts.pop();
+    redraw();
   });
+
+  // ---------------------------------------------------------------- 裁剪
+  var crop = null;
+  var cropDrag = null;
+  var MIN_FRAC = 0.12;
+
+  function renderCrop() {
+    if (!crop || !cropBox) return;
+    cropBox.style.left = (crop.l * 100) + "%";
+    cropBox.style.top = (crop.t * 100) + "%";
+    cropBox.style.width = ((crop.r - crop.l) * 100) + "%";
+    cropBox.style.height = ((crop.b - crop.t) * 100) + "%";
+  }
+
+  function fraction(event) {
+    var rect = stage.getBoundingClientRect();
+    return [
+      Math.min(1, Math.max(0, (event.clientX - rect.left) / (rect.width || 1))),
+      Math.min(1, Math.max(0, (event.clientY - rect.top) / (rect.height || 1)))
+    ];
+  }
+
+  cropBox.addEventListener("pointerdown", function (event) {
+    if (busy || mode !== "crop" || !crop) return;
+    event.preventDefault();
+    var handle = event.target.closest ? event.target.closest(".enh-crop-handle") : null;
+    var corner = handle ? handle.getAttribute("data-corner") : "move";
+    cropDrag = { corner: corner, start: fraction(event), box: { l: crop.l, t: crop.t, r: crop.r, b: crop.b } };
+    try { cropBox.setPointerCapture(event.pointerId); } catch (err) {}
+  });
+
+  cropBox.addEventListener("pointermove", function (event) {
+    if (!cropDrag) return;
+    event.preventDefault();
+    var point = fraction(event);
+    var dx = point[0] - cropDrag.start[0];
+    var dy = point[1] - cropDrag.start[1];
+    var b = cropDrag.box;
+    if (cropDrag.corner === "move") {
+      var w = b.r - b.l;
+      var h = b.b - b.t;
+      var left = Math.min(Math.max(b.l + dx, 0), 1 - w);
+      var top = Math.min(Math.max(b.t + dy, 0), 1 - h);
+      crop = { l: left, t: top, r: left + w, b: top + h };
+    } else {
+      var l = b.l, t = b.t, r = b.r, bottom = b.b;
+      var corner = cropDrag.corner;
+      if (corner.indexOf("w") >= 0) l = Math.min(Math.max(b.l + dx, 0), b.r - MIN_FRAC);
+      if (corner.indexOf("e") >= 0) r = Math.max(Math.min(b.r + dx, 1), b.l + MIN_FRAC);
+      if (corner.indexOf("n") >= 0) t = Math.min(Math.max(b.t + dy, 0), b.b - MIN_FRAC);
+      if (corner.indexOf("s") >= 0) bottom = Math.max(Math.min(b.b + dy, 1), b.t + MIN_FRAC);
+      crop = { l: l, t: t, r: r, b: bottom };
+    }
+    renderCrop();
+  });
+
+  function endCropDrag(event) {
+    if (!cropDrag) return;
+    cropDrag = null;
+    try { cropBox.releasePointerCapture(event.pointerId); } catch (err) {}
+  }
+  cropBox.addEventListener("pointerup", endCropDrag);
+  cropBox.addEventListener("pointercancel", endCropDrag);
+
+  cropApply.addEventListener("click", function () {
+    if (busy || mode !== "crop" || !doc.width || !crop) return;
+    var flat = flattened();
+    var sx = Math.round(crop.l * flat.width);
+    var sy = Math.round(crop.t * flat.height);
+    var sw = Math.max(1, Math.round((crop.r - crop.l) * flat.width));
+    var sh = Math.max(1, Math.round((crop.b - crop.t) * flat.height));
+    if (sx + sw > flat.width) sw = flat.width - sx;
+    if (sy + sh > flat.height) sh = flat.height - sy;
+    var next = document.createElement("canvas");
+    next.width = sw;
+    next.height = sh;
+    next.getContext("2d").drawImage(flat, sx, sy, sw, sh, 0, 0, sw, sh);
+    setDoc(next);
+    setMode("");
+    tip("裁剪好了；裁多了可以点「保持原图」从头来");
+  });
+
+  cropCancel.addEventListener("click", function () {
+    setMode("");
+  });
+
+  // ---------------------------------------------------------------- 确认修改：把画布交给后端存成新的裁剪图
+  form.addEventListener("submit", function (event) {
+    if (busy) { event.preventDefault(); return; }
+    if (!doc.width) {
+      event.preventDefault();
+      tip("图片还没加载好，稍等一下再点「确认修改」");
+      return;
+    }
+    if (mode === "crop") {
+      event.preventDefault();
+      tip("裁剪框还没应用：先点上面的「应用裁剪」，或者点「取消」放弃裁剪再确认");
+      return;
+    }
+    editedInput.value = canvas.toDataURL("image/jpeg", 0.9);
+  });
+
+  original.onload = function () {
+    setDoc(original);
+    tip(TIPS[""]);
+  };
+  original.onerror = function () {
+    tip("题目图片加载失败，退回去重新拍一张");
+  };
+  original.src = srcUrl;
 })();
 </script>
 {% endblock %}
