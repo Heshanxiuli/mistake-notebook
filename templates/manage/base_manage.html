@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% comment %}管理后台各页共用外壳：不要底部导航栏，返回默认回管理后台首页，右上角保留浏览器网页查看{% endcomment %}
+{% block tabbar %}{% endblock %}
+
+{% block header %}
+<header class="appbar">
+  <a class="back" href="{% block back_href %}{% url 'notebook:manage' %}{% endblock %}" aria-label="返回">
+    <svg class="ico"><use href="#i-back"/></svg>
+  </a>
+  <h2 class="appbar-title">{% block page_title %}管理后台{% endblock %}</h2>
+  {% block appbar_action %}<a class="appbar-action manage-web-link" href="/admin/" target="_blank" rel="noopener">浏览器网页查看</a>{% endblock %}
+</header>
+{% endblock %}

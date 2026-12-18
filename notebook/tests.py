@@ -2648,21 +2648,87 @@ class ManageDashboardTests(BaseSetUp):
         self.login(self.admin)
 
     # ------------------------------------------------ 页面结构
-    def test_manage_page_five_blocks_in_order_and_web_link(self):
+    def test_manage_home_lists_five_sections_as_rows(self):
         resp = self.client.get(reverse("notebook:manage"))
         html = resp.content.decode()
-        ids = ["m-users", "m-library", "m-records", "m-papers", "m-usage"]
-        positions = [html.index(f'id="{x}"') for x in ids]
+        # 首页是一板块一栏：5 个入口按顺序排成行卡片
+        keys = ["users", "library", "records", "papers", "usage"]
+        positions = [html.index(f'data-entry="{k}"') for k in keys]
         self.assertEqual(positions, sorted(positions))
         for word in ["用户管理", "资料录入", "用户录题详情", "用户错题卷详情", "用户使用详情"]:
             self.assertIn(word, html)
-        # 右上角换成了「浏览器网页查看」，仍指向 /admin/
+        for name in ["manage_users", "manage_library", "manage_records", "manage_papers", "manage_usage"]:
+            self.assertIn(f'href="{reverse(f"notebook:{name}")}"', html)
+        # 旧的锚点胶囊导航没了，顶部 4 格总览还在
+        self.assertNotIn("mg-jump", html)
+        for anchor in ["#m-users", "#m-library", "#m-records", "#m-papers", "#m-usage"]:
+            self.assertNotIn(f'href="{anchor}"', html)
+        for word in ["注册用户", "错题总数", "试卷总数", "已懂占比"]:
+            self.assertIn(word, html)
+        # 右上角是「浏览器网页查看」，仍指向 /admin/；底部导航栏不显示
         self.assertIn("浏览器网页查看", html)
         self.assertNotIn("Django Admin", html)
         self.assertRegex(html, r'href="/admin/"[^>]*target="_blank"')
-        # 顶部 5 个锚点导航
-        for anchor in ["#m-users", "#m-library", "#m-records", "#m-papers", "#m-usage"]:
-            self.assertIn(f'href="{anchor}"', html)
+        self.assertNotIn('class="tabbar"', html)
+
+    def test_manage_detail_pages_render_and_hide_tabbar(self):
+        self.login(self.admin)
+        urls = [
+            reverse("notebook:manage"),
+            reverse("notebook:manage_users"),
+            reverse("notebook:manage_library"),
+            reverse("notebook:manage_subject", args=[self.subject.pk]),
+            reverse("notebook:manage_records"),
+            reverse("notebook:manage_record_user", args=[self.user.pk]),
+            reverse("notebook:manage_papers"),
+            reverse("notebook:manage_paper_user", args=[self.user.pk]),
+            reverse("notebook:manage_usage"),
+        ]
+        for url in urls:
+            resp = self.client.get(url)
+            self.assertEqual(resp.status_code, 200, url)
+            self.assertNotIn('class="tabbar"', resp.content.decode(), url)
+
+        # 资料录入先列学科（一科一栏），点进学科才看到年级 / 版本 / 章节
+        lib_html = self.client.get(reverse("notebook:manage_library")).content.decode()
+        self.assertIn(reverse("notebook:manage_subject", args=[self.subject.pk]), lib_html)
+        self.assertIn("1 章", lib_html)
+        subject_html = self.client.get(
+            reverse("notebook:manage_subject", args=[self.subject.pk])
+        ).content.decode()
+        for word in [self.chapter.title, self.section.title, "＋ 添加章节资料", "编辑章节", "删除章节"]:
+            self.assertIn(word, subject_html)
+
+        # 录题 / 错题卷列表页一用户一栏，点进去才是该用户的轨迹 / 试卷
+        rec_html = self.client.get(reverse("notebook:manage_records")).content.decode()
+        self.assertIn(reverse("notebook:manage_record_user", args=[self.user.pk]), rec_html)
+        rec_user_html = self.client.get(
+            reverse("notebook:manage_record_user", args=[self.user.pk])
+        ).content.decode()
+        self.assertIn("拍照录入", rec_user_html)
+        self.assertIn("资料录入", rec_user_html)
+        paper_html = self.client.get(reverse("notebook:manage_papers")).content.decode()
+        self.assertIn(reverse("notebook:manage_paper_user", args=[self.user.pk]), paper_html)
+        paper_user_html = self.client.get(
+            reverse("notebook:manage_paper_user", args=[self.user.pk])
+        ).content.decode()
+        self.assertIn("生成试卷", paper_user_html)
+        self.assertIn("导出文件", paper_user_html)
+
+    def test_manage_detail_pages_denied_for_student(self):
+        self.login()  # 学生
+        for name, args in [
+            ("manage_users", []),
+            ("manage_library", []),
+            ("manage_subject", [self.subject.pk]),
+            ("manage_records", []),
+            ("manage_record_user", [self.admin.pk]),
+            ("manage_papers", []),
+            ("manage_paper_user", [self.admin.pk]),
+            ("manage_usage", []),
+        ]:
+            resp = self.client.get(reverse(f"notebook:{name}", args=args), follow=True)
+            self.assertContains(resp, "仅管理员可访问")
 
     def test_manage_page_permission_for_new_endpoints(self):
         self.login()  # 学生
@@ -2700,7 +2766,7 @@ class ManageDashboardTests(BaseSetUp):
             },
         )
         self.assertEqual(resp.status_code, 302)
-        self.assertIn("#m-users", resp["Location"])
+        self.assertEqual(resp["Location"], reverse("notebook:manage_users"))
         kid = User.objects.get(username="newkid")
         self.assertEqual(kid.profile.nickname, "小新")
         self.assertEqual(kid.profile.school, "实验小学")
@@ -2773,14 +2839,14 @@ class ManageDashboardTests(BaseSetUp):
         # 删除用户：连带错题一起删；不能删自己
         m = self.make_mistake(owner=kid)
         resp = self.client.post(reverse("notebook:manage_user_delete", args=[kid.pk]))
-        self.assertIn("#m-users", resp["Location"])
+        self.assertEqual(resp["Location"], reverse("notebook:manage_users"))
         self.assertFalse(User.objects.filter(pk=kid.pk).exists())
         self.assertFalse(Mistake.objects.filter(pk=m.pk).exists())
         self.client.post(reverse("notebook:manage_user_delete", args=[self.admin.pk]))
         self.assertTrue(User.objects.filter(pk=self.admin.pk).exists())
 
     def test_manage_page_shows_user_cards_with_edit_and_delete(self):
-        resp = self.client.get(reverse("notebook:manage"))
+        resp = self.client.get(reverse("notebook:manage_users"))
         html = resp.content.decode()
         self.assertIn("＋ 新增用户", html)
         self.assertIn("编辑资料", html)
@@ -2806,7 +2872,9 @@ class ManageDashboardTests(BaseSetUp):
             },
         )
         self.assertEqual(resp.status_code, 302)
-        self.assertIn(f"#lib-s{self.subject.pk}", resp["Location"])
+        self.assertEqual(
+            resp["Location"], reverse("notebook:manage_subject", args=[self.subject.pk])
+        )
         chapter = Chapter.objects.get(title="第二单元 分数应用题")
         self.assertEqual(chapter.subject_id, self.subject.pk)
         self.assertEqual(chapter.version, "beishida")
@@ -2863,8 +2931,9 @@ class ManageDashboardTests(BaseSetUp):
         self.assertEqual(self.chapter.paragraphs, ["新讲解一", "新讲解二"])
         self.assertEqual(self.chapter.exercises, [{"q": "改后题", "answer": "改后答案", "analysis": ""}])
 
-        # 删除章节：下面小节一起删
-        self.client.post(reverse("notebook:manage_chapter_delete", args=[self.chapter.pk]))
+        # 删除章节：下面小节一起删，回到这个学科的资料页
+        resp = self.client.post(reverse("notebook:manage_chapter_delete", args=[self.chapter.pk]))
+        self.assertEqual(resp["Location"], reverse("notebook:manage_subject", args=[self.subject.pk]))
         self.assertFalse(Chapter.objects.filter(pk=self.chapter.pk).exists())
         self.assertFalse(Section.objects.filter(pk=self.section.pk).exists())
 
@@ -2973,24 +3042,36 @@ class ManageDashboardTests(BaseSetUp):
             owner=self.user, kind="download", title=doc.title, grade="六年级上学期", document=doc
         )
 
-        resp = self.client.get(reverse("notebook:manage"))
+        # 板块 3：录题列表一用户一栏 → 点进用户看拍照 / 资料轨迹
+        rec_html = self.client.get(reverse("notebook:manage_records")).content.decode()
+        self.assertIn("共 3 条 · 拍照 1 条 · 资料 2 条", rec_html)
+        rec_user = self.client.get(
+            reverse("notebook:manage_record_user", args=[self.user.pk])
+        ).content.decode()
+        self.assertIn("拍照录入 <em>1</em>", rec_user)
+        self.assertIn("资料录入 <em>2</em>", rec_user)
+        self.assertIn("化简比：0.6 ∶ 1.5", rec_user)
+
+        # 板块 4：错题卷列表 → 点进用户看生成试卷 / 导出文件
+        papers_html = self.client.get(reverse("notebook:manage_papers")).content.decode()
+        self.assertIn("生成试卷 1 份 · 导出文件 1 个", papers_html)
+        paper_user = self.client.get(
+            reverse("notebook:manage_paper_user", args=[self.user.pk])
+        ).content.decode()
+        self.assertIn("2026-12-18_第一套", paper_user)
+        self.assertIn("生成试卷 <em>1</em>", paper_user)
+        self.assertIn("导出文件 <em>1</em>", paper_user)
+
+        # 板块 5：使用详情整页
+        resp = self.client.get(reverse("notebook:manage_usage"))
         html = resp.content.decode()
         for word in [
-            "拍照录入", "资料录入", "生成试卷", "导出文件",
             "今天", "近一周", "近一月", "活跃趋势",
             "高频录入错题", "资料里受青睐的错题",
-            self.chapter.title,
-            self.section.title,
-            "2026-12-18_第一套",
-            "第一单元 分数乘法",
-            "化简比：0.6 ∶ 1.5",
         ]:
             self.assertIn(word, html)
         # 近 14 天趋势柱 14 根
         self.assertEqual(html.count('class="mg-bar-col"'), 14)
-        # 板块 3 里拍照 / 资料两条轨迹分开列
-        self.assertIn("拍照录入 <em>1</em>", html)
-        self.assertIn("资料录入 <em>2</em>", html)
 
         usage = resp.context["usage"]
         self.assertEqual([w["key"] for w in usage["windows"]], ["today", "week", "month"])
@@ -3032,7 +3113,7 @@ class ManageDashboardTests(BaseSetUp):
         prev_m = backdate(self.make_mistake(owner=self.user, from_library=False, title="前七天题", stem="前七天题"), 10)
         month_m = backdate(self.make_mistake(owner=self.user, from_library=True, title="近一月题", stem="近一月题"), 20)
         old_m = backdate(self.make_mistake(owner=self.user, from_library=False, title="老题", stem="老题"), 45)
-        resp = self.client.get(reverse("notebook:manage"))
+        resp = self.client.get(reverse("notebook:manage_usage"))
         usage = resp.context["usage"]
         today, week, month = usage["windows"]
         self.assertEqual(today["total"], 1)

@@ -1,0 +1,49 @@
+{% extends "manage/base_manage.html" %}
+{% block title %}{{ item.row.profile.display_name }} · 错题卷详情{% endblock %}
+{% block page_title %}{{ item.row.profile.display_name }} · 错题卷详情{% endblock %}
+{% block back_href %}{% url 'notebook:manage_papers' %}{% endblock %}
+
+{% block content %}
+<div class="mg-userblock">
+  <div class="mg-userblock-head">
+    <span class="mg-avatar sm">{{ item.row.profile.display_name|slice:":1" }}</span>
+    <div class="mg-userblock-main">
+      <div class="mg-user-name">{{ item.row.profile.display_name }} <span class="small muted">@{{ item.row.user.username }}</span></div>
+      <p class="mg-user-meta">生成试卷 {{ item.papers|length }} 份 · 导出文件 {{ item.documents|length }} 个</p>
+    </div>
+  </div>
+
+  <div class="mg-subcard">
+    <div class="mg-subcard-head"><span class="mg-dot paper"></span>生成试卷 <em>{{ item.papers|length }}</em></div>
+    {% for p in item.papers %}
+      <div class="mg-paper-row">
+        <div class="mg-paper-top">
+          <strong>{{ p.title }}</strong>
+          <span class="mg-mini soft">{{ p.answer_mode }}</span>
+        </div>
+        <p class="mg-paper-meta">{{ p.when|date:"Y-m-d H:i" }} · {% if p.subject %}{{ p.subject }} · {% endif %}{{ p.item_count }} 道题 · 已导出 {{ p.export_count }} 次</p>
+      </div>
+    {% empty %}
+      <p class="small muted mg-none">还没有生成过试卷</p>
+    {% endfor %}
+  </div>
+
+  <div class="mg-subcard">
+    <div class="mg-subcard-head">
+      <span class="mg-dot file"></span>导出文件 <em>{{ item.documents|length }}</em>
+      {% if item.download_total %}<span class="mg-subcard-extra">下载记录 {{ item.download_total }} 次</span>{% endif %}
+    </div>
+    {% for d in item.documents %}
+      <div class="mg-paper-row">
+        <div class="mg-paper-top">
+          <strong>{{ d.title }}</strong>
+          <span class="mg-mini soft">{{ d.fmt }}</span>
+        </div>
+        <p class="mg-paper-meta">{{ d.when|date:"Y-m-d H:i" }} · {{ d.size }}{% if d.folder %} · 存在「{{ d.folder }}」{% endif %}{% if d.paper %} · 来自《{{ d.paper }}》{% endif %}</p>
+      </div>
+    {% empty %}
+      <p class="small muted mg-none">还没有导出过文件</p>
+    {% endfor %}
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,181 @@
+{% extends "manage/base_manage.html" %}
+{% block title %}{{ subject.name }}资料 · 管理后台{% endblock %}
+{% block page_title %}{{ subject.name }} · 资料录入{% endblock %}
+{% block back_href %}{% url 'notebook:manage_library' %}{% endblock %}
+
+{% block content %}
+<p class="mg-hint mg-lead">学科 → 年级 → 版本 → 章节，点开看知识点、随堂练习和视频讲解，也可以直接在这里加</p>
+
+<div class="mg-tree mg-subject-tree">
+  {% for g in node.grades %}
+    <details class="mg-grade"{% if forloop.first %} open{% endif %}>
+      <summary class="mg-row-sum">
+        <span class="mg-grade-name">{{ g.grade }}</span>
+        <span class="mg-row-meta">{{ g.versions|length }} 个版本 · {{ g.chapter_count }} 章</span>
+        <svg class="ico mg-caret"><use href="#i-down"/></svg>
+      </summary>
+      <div class="mg-grade-body">
+        {% for v in g.versions %}
+          <details class="mg-version"{% if forloop.first %} open{% endif %}>
+            <summary class="mg-row-sum">
+              <span class="tag tag-soft">{{ v.label }}</span>
+              <span class="mg-row-meta">{{ v.chapter_count }} 章</span>
+              <svg class="ico mg-caret"><use href="#i-down"/></svg>
+            </summary>
+            <div class="mg-version-body">
+              {% for ch in v.chapters %}
+                <details class="mg-chapter" id="lib-c{{ ch.id }}">
+                  <summary class="mg-chapter-sum">
+                    <span class="mg-ch-main">
+                      <span class="mg-ch-title">{{ ch.title }}</span>
+                      <span class="mg-ch-meta">{{ ch.kp_count }} 知识点 · {{ ch.ex_total }} 练习{% if ch.sections_list %} · {{ ch.sections_list|length }} 小节{% endif %}{% if ch.video_url %} · <em class="mg-video-yes">有视频</em>{% endif %}</span>
+                    </span>
+                    <svg class="ico mg-caret"><use href="#i-down"/></svg>
+                  </summary>
+                  <div class="mg-ch-body">
+                    {% if ch.summary %}<p class="mg-ch-summary">{{ ch.summary }}</p>{% endif %}
+
+                    <div class="mg-sub-label">知识点讲解</div>
+                    {% for para in ch.paragraphs %}
+                      <div class="kp-item">
+                        <span class="kp-no">{{ forloop.counter }}</span>
+                        <p class="kp-text">{{ para }}</p>
+                      </div>
+                    {% empty %}
+                      <p class="small muted">还没有录入知识点讲解。</p>
+                    {% endfor %}
+
+                    {% if ch.video_url %}
+                      <div class="mg-sub-label">视频讲解</div>
+                      <a class="video-card" href="{{ ch.video_url }}" target="_blank" rel="noopener">
+                        <span class="video-play"><svg class="ico"><use href="#i-play"/></svg></span>
+                        <span class="video-info">
+                          <strong>{{ ch.title }} · 视频讲解</strong>
+                          <span>点开在新窗口播放</span>
+                        </span>
+                        <svg class="ico"><use href="#i-next"/></svg>
+                      </a>
+                    {% endif %}
+
+                    {% if ch.exercises %}
+                      <div class="mg-sub-label">随堂练习（{{ ch.exercise_count }} 道）</div>
+                      {% for item in ch.exercises %}
+                        <div class="ex-item">
+                          <div class="ex-head">
+                            <span class="ex-no">{{ forloop.counter }}</span>
+                            <p class="ex-q">{{ item.q }}</p>
+                          </div>
+                          {% if item.answer or item.analysis %}
+                            <p class="mg-ex-ans">{% if item.answer %}<b>答案</b>{{ item.answer }}{% endif %}{% if item.analysis %} <b>解析</b>{{ item.analysis }}{% endif %}</p>
+                          {% endif %}
+                        </div>
+                      {% endfor %}
+                    {% endif %}
+
+                    {% if ch.sections_list %}
+                      <div class="mg-sub-label">本章小节（{{ ch.sections_list|length }} 节）</div>
+                      {% for sec in ch.sections_list %}
+                        <details class="mg-section">
+                          <summary class="mg-sec-sum">
+                            <span class="mg-sec-no">{{ forloop.counter }}</span>
+                            <span class="mg-sec-title">{{ sec.title }}</span>
+                            <span class="mg-row-meta">{{ sec.paragraphs|length }} 讲 · {{ sec.exercise_count }} 练{% if sec.video_url %} · 视频{% endif %}</span>
+                            <svg class="ico mg-caret"><use href="#i-down"/></svg>
+                          </summary>
+                          <div class="mg-sec-body">
+                            {% for para in sec.paragraphs %}
+                              <div class="kp-item">
+                                <span class="kp-no">{{ forloop.counter }}</span>
+                                <p class="kp-text">{{ para }}</p>
+                              </div>
+                            {% empty %}
+                              <p class="small muted">这一节还没有讲解内容。</p>
+                            {% endfor %}
+
+                            {% if sec.video_url %}
+                              <a class="video-card" href="{{ sec.video_url }}" target="_blank" rel="noopener">
+                                <span class="video-play"><svg class="ico"><use href="#i-play"/></svg></span>
+                                <span class="video-info">
+                                  <strong>{{ sec.title }} · 视频讲解</strong>
+                                  <span>点开在新窗口播放</span>
+                                </span>
+                                <svg class="ico"><use href="#i-next"/></svg>
+                              </a>
+                            {% endif %}
+
+                            {% for item in sec.exercises %}
+                              <div class="ex-item">
+                                <div class="ex-head">
+                                  <span class="ex-no">{{ forloop.counter }}</span>
+                                  <p class="ex-q">{{ item.q }}</p>
+                                </div>
+                                {% if item.answer or item.analysis %}
+                                  <p class="mg-ex-ans">{% if item.answer %}<b>答案</b>{{ item.answer }}{% endif %}{% if item.analysis %} <b>解析</b>{{ item.analysis }}{% endif %}</p>
+                                {% endif %}
+                              </div>
+                            {% endfor %}
+
+                            <div class="mg-act-row">
+                              <details class="mg-fold">
+                                <summary class="btn btn-sm">编辑小节</summary>
+                                <form method="post" action="{% url 'notebook:manage_section_save' %}" class="mg-form">
+                                  {% csrf_token %}
+                                  {% include "manage/_section_fields.html" with section=sec %}
+                                  <button class="btn btn-primary btn-sm" type="submit">保存小节</button>
+                                </form>
+                              </details>
+                              <form method="post" action="{% url 'notebook:manage_section_delete' sec.pk %}" data-confirm="确定删除小节「{{ sec.title }}」吗？" class="mg-inline">
+                                {% csrf_token %}
+                                <button class="btn btn-sm btn-danger" type="submit">删除小节</button>
+                              </form>
+                            </div>
+                          </div>
+                        </details>
+                      {% endfor %}
+                    {% endif %}
+
+                    <div class="mg-act-row">
+                      <details class="mg-fold">
+                        <summary class="btn btn-sm">编辑章节</summary>
+                        <form method="post" action="{% url 'notebook:manage_chapter_save' %}" class="mg-form">
+                          {% csrf_token %}
+                          {% include "manage/_chapter_fields.html" with chapter=ch %}
+                          <button class="btn btn-primary btn-sm" type="submit">保存章节</button>
+                        </form>
+                      </details>
+                      <form method="post" action="{% url 'notebook:manage_chapter_delete' ch.pk %}" data-confirm="确定删除章节「{{ ch.title }}」吗？下面的小节也会一起删掉。" class="mg-inline">
+                        {% csrf_token %}
+                        <button class="btn btn-sm btn-danger" type="submit">删除章节</button>
+                      </form>
+                    </div>
+
+                    <details class="mg-fold mg-add">
+                      <summary class="btn btn-sm btn-primary">＋ 添加小节</summary>
+                      <form method="post" action="{% url 'notebook:manage_section_save' %}" class="mg-form">
+                        {% csrf_token %}
+                        {% include "manage/_section_fields.html" with section=None chapter=ch %}
+                        <button class="btn btn-primary btn-sm" type="submit">保存小节</button>
+                      </form>
+                    </details>
+                  </div>
+                </details>
+              {% endfor %}
+            </div>
+          </details>
+        {% endfor %}
+      </div>
+    </details>
+  {% empty %}
+    <p class="small muted mg-none">这个学科还没有章节资料，用下面的表单添加第一条吧。</p>
+  {% endfor %}
+</div>
+
+<details class="mg-fold mg-add"{% if not node.grades %} open{% endif %}>
+  <summary class="btn btn-sm btn-primary">＋ 添加章节资料</summary>
+  <form method="post" action="{% url 'notebook:manage_chapter_save' %}" class="mg-form">
+    {% csrf_token %}
+    {% include "manage/_chapter_fields.html" with chapter=None subject=subject %}
+    <button class="btn btn-primary btn-sm" type="submit">保存章节</button>
+  </form>
+</details>
+{% endblock %}

@@ -1,0 +1,37 @@
+{% extends "manage/base_manage.html" %}
+{% block title %}资料录入 · 管理后台{% endblock %}
+{% block page_title %}资料录入{% endblock %}
+
+{% block content %}
+<p class="mg-hint mg-lead">学科 → 年级 → 版本 → 章节，点进学科看知识点、随堂练习和视频讲解，也可以直接添加</p>
+
+<div class="rows">
+  {% for item in subjects %}
+    <a class="row-card" href="{% url 'notebook:manage_subject' item.subject.pk %}">
+      <span class="row-icon" style="background:{{ item.subject.color }}22;color:{{ item.subject.color }};">{{ item.subject.icon }}</span>
+      <span class="row-text">
+        <span class="row-name">{{ item.subject.name }}</span>
+        <span class="row-sub">{% if item.chapter_count %}{{ item.chapter_count }} 章 · {{ item.section_count }} 小节 · {{ item.kp_count }} 个知识点{% else %}暂无资料 · 点进去添加第一章{% endif %}</span>
+      </span>
+      <span class="row-go"><svg class="ico"><use href="#i-next"/></svg></span>
+    </a>
+  {% empty %}
+    <div class="empty">
+      <svg class="ico"><use href="#i-book"/></svg>
+      <p>还没有科目，用下面的表单加一个吧</p>
+    </div>
+  {% endfor %}
+</div>
+
+<details class="mg-fold mg-add"{% if not subjects %} open{% endif %}>
+  <summary class="btn btn-sm">＋ 新增科目</summary>
+  <form method="post" action="{% url 'notebook:manage_subject_save' %}" class="mg-form">
+    {% csrf_token %}
+    <div class="field">
+      <label>科目名称</label>
+      <input class="input" name="name" placeholder="如：科学" required>
+    </div>
+    <button class="btn btn-sm btn-primary" type="submit">添加科目</button>
+  </form>
+</details>
+{% endblock %}

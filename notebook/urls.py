@@ -118,6 +118,15 @@ urlpatterns = [
     path("feedback/", views.feedback, name="feedback"),
     # 管理端
     path("manage/", views.manage_dashboard, name="manage"),
+    # 管理后台 5 个板块详情页：一板块一页，列表页再点进具体对象
+    path("manage/users/", views.manage_users, name="manage_users"),
+    path("manage/library/", views.manage_library, name="manage_library"),
+    path("manage/library/<int:pk>/", views.manage_subject, name="manage_subject"),
+    path("manage/records/", views.manage_records, name="manage_records"),
+    path("manage/records/<int:pk>/", views.manage_record_user, name="manage_record_user"),
+    path("manage/papers/", views.manage_papers, name="manage_papers"),
+    path("manage/papers/<int:pk>/", views.manage_paper_user, name="manage_paper_user"),
+    path("manage/usage/", views.manage_usage, name="manage_usage"),
     path("manage/subjects/save/", views.manage_subject_save, name="manage_subject_save"),
     path(
         "manage/subjects/<int:pk>/delete/",

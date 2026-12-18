@@ -1,0 +1,50 @@
+{% extends "manage/base_manage.html" %}
+{% block title %}{{ item.row.profile.display_name }} · 录题详情{% endblock %}
+{% block page_title %}{{ item.row.profile.display_name }} · 录题详情{% endblock %}
+{% block back_href %}{% url 'notebook:manage_records' %}{% endblock %}
+
+{% block content %}
+<div class="mg-userblock">
+  <div class="mg-userblock-head">
+    <span class="mg-avatar sm">{{ item.row.profile.display_name|slice:":1" }}</span>
+    <div class="mg-userblock-main">
+      <div class="mg-user-name">{{ item.row.profile.display_name }} <span class="small muted">@{{ item.row.user.username }}</span></div>
+      <p class="mg-user-meta">共 {{ item.total_count }} 条 · 拍照 {{ item.photo_count }} 条 · 资料 {{ item.library_count }} 条</p>
+    </div>
+  </div>
+
+  <div class="mg-track">
+    <div class="mg-track-title"><span class="mg-dot cam"></span>拍照录入 <em>{{ item.photo_count }}</em></div>
+    {% for m in item.photo|slice:":5" %}
+      {% include "manage/_track_row.html" %}
+    {% empty %}
+      <p class="small muted mg-none">还没有拍照录入记录</p>
+    {% endfor %}
+    {% if item.photo_count > 5 %}
+      <details class="mg-more">
+        <summary>展开其余 {{ item.photo_count|add:"-5" }} 条</summary>
+        {% for m in item.photo|slice:"5:" %}
+          {% include "manage/_track_row.html" %}
+        {% endfor %}
+      </details>
+    {% endif %}
+  </div>
+
+  <div class="mg-track">
+    <div class="mg-track-title"><span class="mg-dot lib"></span>资料录入 <em>{{ item.library_count }}</em></div>
+    {% for m in item.library|slice:":5" %}
+      {% include "manage/_track_row.html" %}
+    {% empty %}
+      <p class="small muted mg-none">还没有资料录入记录</p>
+    {% endfor %}
+    {% if item.library_count > 5 %}
+      <details class="mg-more">
+        <summary>展开其余 {{ item.library_count|add:"-5" }} 条</summary>
+        {% for m in item.library|slice:"5:" %}
+          {% include "manage/_track_row.html" %}
+        {% endfor %}
+      </details>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

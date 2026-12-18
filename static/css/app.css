@@ -2558,3 +2558,12 @@ details[open] > summary .mg-caret { transform: rotate(180deg); }
 .mg-subj-bar { flex: 1 1 auto; height: 7px; border-radius: 999px; background: #f1ecfb; overflow: hidden; min-width: 30px; }
 .mg-subj-bar i { display: block; height: 100%; border-radius: 999px; min-width: 4px; }
 .mg-subj-num { font-size: 10.5px; color: var(--muted); white-space: nowrap; }
+
+/* 管理后台分页：首页一板块一栏（行卡片），详情页保留原有卡片 */
+.mg-entries { margin-top: 14px; grid-template-columns: minmax(0, 1fr); }
+.mg-entries .row-card { min-height: 74px; min-width: 0; }
+.mg-lead { margin: 2px 3px 12px; font-size: 12px; }
+.mg-at { font-size: 11.5px; font-weight: 500; color: var(--muted); }
+.mg-initial { background: linear-gradient(150deg, #c9b8ff, #8b5cf6); color: #fff; font-weight: 800; font-size: 16px; }
+.mg-subject-tree { gap: 8px; }
+.mg-usage-page { margin-top: 0; }

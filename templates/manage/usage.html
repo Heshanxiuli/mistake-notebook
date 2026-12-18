@@ -1,0 +1,127 @@
+{% extends "manage/base_manage.html" %}
+{% block title %}用户使用详情 · 管理后台{% endblock %}
+{% block page_title %}用户使用详情{% endblock %}
+
+{% block content %}
+<p class="mg-hint mg-lead">基于录题和错题卷数据：今天 / 近一周 / 近一月 的错题录入分析、活跃趋势和高频错题</p>
+
+<section class="panel mg-block mg-usage-page">
+  <div class="mg-win-grid">
+    {% for w in usage.windows %}
+      <div class="mg-win {{ w.key }}">
+        <div class="mg-win-head"><strong>{{ w.label }}</strong><span>{{ w.note }}</span></div>
+        <div class="mg-win-num">{{ w.total }}<em>条错题</em></div>
+        <p class="mg-win-split">拍照 {{ w.photo }} · 资料 {{ w.library }}</p>
+        <p class="mg-win-meta">{{ w.active_users }} 人录入 · 试卷 {{ w.papers }} 份</p>
+        <p class="mg-win-meta">导出文件 {{ w.exports }} 个</p>
+      </div>
+    {% endfor %}
+  </div>
+
+  <div class="mg-subcard">
+    <div class="mg-subcard-head">
+      <span class="mg-dot trend"></span>活跃趋势
+      <span class="mg-subcard-extra">{{ usage.trend_cmp.first_label }} — {{ usage.trend_cmp.last_label }} · 14 天每日录入</span>
+    </div>
+    <div class="mg-trend">
+      {% for p in usage.trend %}
+        <div class="mg-bar-col" title="{{ p.label }}：{{ p.total }} 条（拍照 {{ p.photo }} / 资料 {{ p.library }}）">
+          <div class="mg-bar-wrap">
+            {% if p.total %}
+              <div class="mg-bar-total" style="height:{{ p.pct }}%;">
+                <span class="mg-seg photo" style="flex:{{ p.photo }} 0 0;"></span>
+                <span class="mg-seg library" style="flex:{{ p.library }} 0 0;"></span>
+              </div>
+            {% endif %}
+          </div>
+          <span class="mg-bar-day{% if p.is_today %} today{% endif %}">{{ p.day }}</span>
+        </div>
+      {% endfor %}
+    </div>
+    <div class="mg-legend">
+      <span><i class="photo"></i>拍照录入</span>
+      <span><i class="library"></i>资料录入</span>
+    </div>
+    <p class="mg-cmp">
+      近 7 天录入 <b>{{ usage.trend_cmp.last7 }}</b> 条，前 7 天 <b>{{ usage.trend_cmp.prev7 }}</b> 条
+      {% if usage.trend_cmp.up %}<span class="mg-trend-up">↑ 上升 {{ usage.trend_cmp.delta_pct }}%</span>
+      {% elif usage.trend_cmp.down %}<span class="mg-trend-down">↓ 下降 {{ usage.trend_cmp.delta_pct }}%</span>
+      {% else %}<span class="muted">持平</span>{% endif %}
+    </p>
+  </div>
+
+  <div class="mg-subcard">
+    <div class="mg-subcard-head">
+      <span class="mg-dot hot"></span>高频录入错题
+      <span class="mg-subcard-extra">近 30 天 · 按题干聚合</span>
+    </div>
+    {% for q in usage.hot_questions %}
+      <div class="mg-rank-row">
+        <span class="mg-rank{% if forloop.counter <= 3 %} top{% endif %}">{{ forloop.counter }}</span>
+        <div class="mg-rank-main">
+          <p class="mg-rank-text">{{ q.short }}</p>
+          <p class="mg-rank-meta">{{ q.subject_label }} · 资料 {{ q.library }} 次 / 拍照 {{ q.photo }} 次 · {{ q.user_count }} 人</p>
+        </div>
+        <span class="mg-rank-count">{{ q.count }} 次</span>
+      </div>
+    {% empty %}
+      <p class="small muted mg-none">近 30 天还没有录入记录</p>
+    {% endfor %}
+  </div>
+
+  <div class="mg-subcard">
+    <div class="mg-subcard-head">
+      <span class="mg-dot fav"></span>资料里受青睐的错题
+      <span class="mg-subcard-extra">近 30 天 · 资料录入</span>
+    </div>
+    {% for q in usage.favored %}
+      <div class="mg-rank-row">
+        <span class="mg-rank{% if forloop.counter <= 3 %} top{% endif %}">{{ forloop.counter }}</span>
+        <div class="mg-rank-main">
+          <p class="mg-rank-text">{{ q.short }}</p>
+          <p class="mg-rank-meta">{{ q.subject_label }} · {{ q.user_count }} 人加进错题本</p>
+        </div>
+        <span class="mg-rank-count">{{ q.count }} 次</span>
+      </div>
+    {% empty %}
+      <p class="small muted mg-none">近 30 天还没有从资料加入错题的记录</p>
+    {% endfor %}
+  </div>
+
+  <div class="mg-subcard">
+    <div class="mg-subcard-head"><span class="mg-dot user"></span>每个用户的使用情况</div>
+    <table class="table mg-usage-table">
+      <thead>
+        <tr><th>用户</th><th>今天</th><th>近一周</th><th>近一月</th><th>试卷</th><th>导出</th></tr>
+      </thead>
+      <tbody>
+        {% for u in usage.user_usage %}
+          <tr>
+            <td>{{ u.name }}<span class="mg-usage-role">{{ u.role_label }}</span></td>
+            <td>{{ u.today }}</td>
+            <td>{{ u.week }}</td>
+            <td>{{ u.month }}</td>
+            <td>{{ u.papers }}</td>
+            <td>{{ u.exports }}</td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="6" class="small muted">暂无用户</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <div class="mg-subcard">
+    <div class="mg-subcard-head"><span class="mg-dot subj"></span>各科错题分布<span class="mg-subcard-extra">全部时间</span></div>
+    {% for s in usage.subject_rows %}
+      <div class="mg-subj-row">
+        <span class="mg-subj-name2">{{ s.name }}</span>
+        <span class="mg-subj-bar"><i style="width:{{ s.pct }}%;background:{{ s.color }};"></i></span>
+        <span class="mg-subj-num">{{ s.total }} 条 · 已懂 {{ s.known }}</span>
+      </div>
+    {% empty %}
+      <p class="small muted mg-none">还没有错题数据</p>
+    {% endfor %}
+  </div>
+</section>
+{% endblock %}

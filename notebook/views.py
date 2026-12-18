@@ -2020,9 +2020,17 @@ def feedback(request):
 PHOTO_TITLE_STD = "拍照录入的错题"
 
 
-def _manage_url(anchor=""):
-    """管理后台锚点地址：五个板块各有一个 id，操作完回到对应位置。"""
-    url = reverse("notebook:manage")
+def _manage_users_url():
+    return reverse("notebook:manage_users")
+
+
+def _manage_library_url():
+    return reverse("notebook:manage_library")
+
+
+def _manage_subject_url(subject_id, anchor=""):
+    """某个学科的资料维护页，可带章节锚点回到刚操作的章节。"""
+    url = reverse("notebook:manage_subject", args=[subject_id])
     return f"{url}#{anchor}" if anchor else url
 
 
@@ -2445,11 +2453,54 @@ def _build_usage_overview(user_rows):
 @login_required
 @manager_required
 def manage_dashboard(request):
-    """管理后台：按 1 用户 → 2 资料 → 3 录题 → 4 错题卷 → 5 使用详情 五块呈现。"""
+    """管理后台首页：4 格总览 + 5 个板块入口（一板块一栏，点进对应详情页）。"""
     all_mistakes = Mistake.objects.all()
     total = all_mistakes.count()
     known = all_mistakes.filter(status="known").count()
+    photo_total = all_mistakes.filter(from_library=False).count()
     user_rows = _build_manage_users(request.user)
+    usage = _build_usage_overview(user_rows)
+    week_total = usage["windows"][1]["total"]
+    paper_total = Paper.objects.count()
+    doc_total = Document.objects.count()
+    subject_total = Subject.objects.count()
+    entries = [
+        {
+            "key": "users",
+            "title": "用户管理",
+            "sub": f"{len(user_rows)} 位用户 · 增删用户，修改基本信息、角色和密码",
+            "icon": "i-user",
+            "url": reverse("notebook:manage_users"),
+        },
+        {
+            "key": "library",
+            "title": "资料录入",
+            "sub": f"{subject_total} 个学科 · 按年级 / 版本 / 章节维护资料",
+            "icon": "i-book",
+            "url": reverse("notebook:manage_library"),
+        },
+        {
+            "key": "records",
+            "title": "用户录题详情",
+            "sub": f"共 {total} 条 · 拍照 {photo_total} · 资料 {total - photo_total}，按用户看轨迹",
+            "icon": "i-camera",
+            "url": reverse("notebook:manage_records"),
+        },
+        {
+            "key": "papers",
+            "title": "用户错题卷详情",
+            "sub": f"试卷 {paper_total} 份 · 导出文件 {doc_total} 个，看每次组卷导出",
+            "icon": "i-print",
+            "url": reverse("notebook:manage_papers"),
+        },
+        {
+            "key": "usage",
+            "title": "用户使用详情",
+            "sub": f"近 7 天录入 {week_total} 条 · 趋势、高频错题与使用分析",
+            "icon": "i-sparkle",
+            "url": reverse("notebook:manage_usage"),
+        },
+    ]
     return render(
         request,
         "manage_dashboard.html",
@@ -2457,19 +2508,146 @@ def manage_dashboard(request):
             "active_tab": "mine",
             "total_users": len(user_rows),
             "total_mistakes": total,
-            "total_papers": Paper.objects.count(),
-            "total_subjects": Subject.objects.count(),
+            "total_papers": paper_total,
+            "total_subjects": subject_total,
             "known_rate": round(known * 100 / total) if total else 0,
+            "entries": entries,
+        },
+    )
+
+
+@login_required
+@manager_required
+def manage_users(request):
+    """板块 1：用户列表 + 新增 / 编辑 / 删除用户。"""
+    user_rows = _build_manage_users(request.user)
+    return render(
+        request,
+        "manage/users.html",
+        {
+            "active_tab": "mine",
             "user_rows": user_rows,
-            "library_tree": _build_library_tree(),
-            "record_rows": _build_manage_records(user_rows),
-            "paper_rows": _build_manage_papers(user_rows),
-            "usage": _build_usage_overview(user_rows),
             "grade_choices": GRADE_CHOICES,
-            "version_choices": VERSION_CHOICES,
             "role_choices": ROLE_CHOICES,
             "gender_choices": GENDER_CHOICES,
         },
+    )
+
+
+@login_required
+@manager_required
+def manage_library(request):
+    """板块 2：学科列表（一科一栏），点进学科维护年级 / 版本 / 章节资料。"""
+    subjects = []
+    for node in _build_library_tree():
+        chapters = [
+            ch
+            for grade in node["grades"]
+            for version in grade["versions"]
+            for ch in version["chapters"]
+        ]
+        subjects.append(
+            {
+                "subject": node["subject"],
+                "chapter_count": node["chapter_count"],
+                "section_count": sum(len(ch.sections_list) for ch in chapters),
+                "kp_count": sum(ch.kp_count for ch in chapters),
+            }
+        )
+    return render(
+        request,
+        "manage/library.html",
+        {"active_tab": "mine", "subjects": subjects},
+    )
+
+
+def _manage_subject_node(subject):
+    """从整棵资料树里取某个学科的那一支。"""
+    for node in _build_library_tree():
+        if node["subject"].pk == subject.pk:
+            return node
+    return {"subject": subject, "grades": [], "chapter_count": 0}
+
+
+@login_required
+@manager_required
+def manage_subject(request, pk):
+    """板块 2 详情：某个学科的年级 → 版本 → 章节 → 小节资料维护。"""
+    subject = get_object_or_404(Subject, pk=pk)
+    return render(
+        request,
+        "manage/subject.html",
+        {
+            "active_tab": "mine",
+            "subject": subject,
+            "node": _manage_subject_node(subject),
+            "grade_choices": GRADE_CHOICES,
+            "version_choices": VERSION_CHOICES,
+        },
+    )
+
+
+@login_required
+@manager_required
+def manage_records(request):
+    """板块 3：用户列表（一用户一栏），点进用户看拍照 / 资料录题轨迹。"""
+    user_rows = _build_manage_users(request.user)
+    return render(
+        request,
+        "manage/records.html",
+        {"active_tab": "mine", "items": _build_manage_records(user_rows)},
+    )
+
+
+@login_required
+@manager_required
+def manage_record_user(request, pk):
+    """板块 3 详情：某个用户的拍照录入 / 资料录入轨迹。"""
+    user = get_object_or_404(User, pk=pk)
+    user_rows = [r for r in _build_manage_users(request.user) if r["user"].pk == user.pk]
+    item = _build_manage_records(user_rows)[0]
+    return render(
+        request,
+        "manage/records_user.html",
+        {"active_tab": "mine", "item": item},
+    )
+
+
+@login_required
+@manager_required
+def manage_papers(request):
+    """板块 4：用户列表（一用户一栏），点进用户看生成试卷 / 导出文件。"""
+    user_rows = _build_manage_users(request.user)
+    return render(
+        request,
+        "manage/papers.html",
+        {"active_tab": "mine", "items": _build_manage_papers(user_rows)},
+    )
+
+
+@login_required
+@manager_required
+def manage_paper_user(request, pk):
+    """板块 4 详情：某个用户生成的错题卷和导出的文件。"""
+    user = get_object_or_404(User, pk=pk)
+    user_rows = [r for r in _build_manage_users(request.user) if r["user"].pk == user.pk]
+    item = _build_manage_papers(user_rows)[0]
+    return render(
+        request,
+        "manage/papers_user.html",
+        {"active_tab": "mine", "item": item},
+    )
+
+
+@login_required
+@manager_required
+def manage_usage(request):
+    """板块 5：使用详情（今天 / 近一周 / 近一月、趋势、高频错题、资料青睐）。"""
+    user_rows = _build_manage_users(request.user)
+    return render(
+        request,
+        "manage/usage.html",
+        {"active_tab": "mine", "usage": _build_usage_overview(user_rows)},
     )
 
 
@@ -2480,7 +2658,7 @@ def manage_subject_save(request):
     name = request.POST.get("name", "").strip()
     if not name:
         messages.error(request, "科目名称不能为空")
-        return redirect(_manage_url("m-library"))
+        return redirect(_manage_library_url())
     obj, created = Subject.objects.get_or_create(
         name=name,
         defaults={
@@ -2489,7 +2667,7 @@ def manage_subject_save(request):
         },
     )
     messages.success(request, f"科目「{obj.name}」已{'新增' if created else '存在'}")
-    return redirect(_manage_url("m-library"))
+    return redirect(_manage_library_url())
 
 
 @login_required
@@ -2502,7 +2680,7 @@ def manage_subject_delete(request, pk):
         messages.success(request, "科目已删除")
     except ProtectedError:
         messages.error(request, "该科目下还有错题，先转移或删除错题再删科目")
-    return redirect(_manage_url("m-library"))
+    return redirect(_manage_library_url())
 
 
 @login_required
@@ -2512,12 +2690,12 @@ def manage_user_role(request, pk):
     user = get_object_or_404(User, pk=pk)
     if user.is_superuser:
         messages.warning(request, "超级管理员的角色不能在这里修改")
-        return redirect(_manage_url("m-users"))
+        return redirect(_manage_users_url())
     profile, _ = Profile.objects.get_or_create(user=user)
     profile.role = "student" if profile.role == "admin" else "admin"
     profile.save(update_fields=["role"])
     messages.success(request, f"{profile.display_name} 现在是「{profile.get_role_display()}」")
-    return redirect(_manage_url("m-users"))
+    return redirect(_manage_users_url())
 
 
 @login_required
@@ -2533,16 +2711,16 @@ def manage_user_add(request):
     email = (request.POST.get("email") or "").strip()
     if not username:
         messages.error(request, "用户名不能为空")
-        return redirect(_manage_url("m-users"))
+        return redirect(_manage_users_url())
     if len(username) > 150 or re.search(r"[\s/@]", username):
         messages.error(request, "用户名不能带空格、斜杠或 @，最多 150 个字符")
-        return redirect(_manage_url("m-users"))
+        return redirect(_manage_users_url())
     if User.objects.filter(username__iexact=username).exists():
         messages.error(request, f"用户名「{username}」已经被占用了，换一个吧")
-        return redirect(_manage_url("m-users"))
+        return redirect(_manage_users_url())
     if len(password) < 6:
         messages.error(request, "新增用户的初始密码至少要 6 位")
-        return redirect(_manage_url("m-users"))
+        return redirect(_manage_users_url())
     user = User.objects.create_user(username=username, password=password, email=email)
     profile, _ = Profile.objects.get_or_create(user=user)
     profile.nickname = (request.POST.get("nickname") or "").strip()[:30]
@@ -2555,7 +2733,7 @@ def manage_user_add(request):
         request,
         f"已添加{profile.get_role_display()}「{profile.display_name}」，登录账号：{username}",
     )
-    return redirect(_manage_url("m-users"))
+    return redirect(_manage_users_url())
 
 
 @login_required
@@ -2571,10 +2749,10 @@ def manage_user_edit(request, pk):
             messages.warning(request, "不能在这里改自己的登录账号，账号名保持原样")
         elif len(username) > 150 or re.search(r"[\s/@]", username):
             messages.error(request, "用户名不能带空格、斜杠或 @，修改没有保存")
-            return redirect(_manage_url("m-users"))
+            return redirect(_manage_users_url())
         elif User.objects.filter(username__iexact=username).exclude(pk=user.pk).exists():
             messages.error(request, f"用户名「{username}」已经被占用了，修改没有保存")
-            return redirect(_manage_url("m-users"))
+            return redirect(_manage_users_url())
         else:
             user.username = username
     role = request.POST.get("role")
@@ -2595,7 +2773,7 @@ def manage_user_edit(request, pk):
         messages.warning(
             request, f"「{profile.display_name}」的资料已更新，但新密码不足 6 位，密码没有改"
         )
-        return redirect(_manage_url("m-users"))
+        return redirect(_manage_users_url())
     if password:
         user.set_password(password)
         user.save(update_fields=["password"])
@@ -2604,7 +2782,7 @@ def manage_user_edit(request, pk):
         messages.success(request, f"「{profile.display_name}」的资料和登录密码已更新")
     else:
         messages.success(request, f"「{profile.display_name}」的资料已更新")
-    return redirect(_manage_url("m-users"))
+    return redirect(_manage_users_url())
 
 
 @login_required
@@ -2615,15 +2793,15 @@ def manage_user_delete(request, pk):
     user = get_object_or_404(User, pk=pk)
     if user.pk == request.user.pk:
         messages.warning(request, "不能删除当前登录的账号")
-        return redirect(_manage_url("m-users"))
+        return redirect(_manage_users_url())
     if user.is_superuser:
         messages.warning(request, "超级管理员账号不能在这里删除")
-        return redirect(_manage_url("m-users"))
+        return redirect(_manage_users_url())
     profile = getattr(user, "profile", None)
     name = profile.display_name if profile else user.username
     user.delete()
     messages.success(request, f"已删除用户「{name}」以及他名下的错题、试卷和文档")
-    return redirect(_manage_url("m-users"))
+    return redirect(_manage_users_url())
 
 
 @login_required
@@ -2640,24 +2818,24 @@ def manage_chapter_save(request):
             subject = Subject.objects.get(pk=int(request.POST.get("subject") or 0))
         except (ValueError, Subject.DoesNotExist):
             messages.error(request, "请选择所属科目")
-            return redirect(_manage_url("m-library"))
-    anchor = f"lib-s{subject.pk}"
+            return redirect(_manage_library_url())
+    anchor = f"lib-c{chapter.pk}" if chapter else ""
     title = (request.POST.get("title") or "").strip()[:60]
     if not title:
         messages.error(request, "章节名称不能为空")
-        return redirect(_manage_url(anchor))
+        return redirect(_manage_subject_url(subject.pk, anchor))
     grade = request.POST.get("grade") or (chapter.grade if chapter else GRADE_CHOICES[0][0])
     if grade not in dict(GRADE_CHOICES):
         messages.error(request, "请选择有效的年级")
-        return redirect(_manage_url(anchor))
+        return redirect(_manage_subject_url(subject.pk, anchor))
     version = request.POST.get("version") or (chapter.version if chapter else "renjiao")
     if version not in dict(VERSION_CHOICES):
         messages.error(request, "请选择有效的教材版本")
-        return redirect(_manage_url(anchor))
+        return redirect(_manage_subject_url(subject.pk, anchor))
     video_url = _clean_video_url(request.POST.get("video_url"))
     if video_url is None:
         messages.error(request, "视频讲解链接要以 http:// 或 https:// 开头")
-        return redirect(_manage_url(anchor))
+        return redirect(_manage_subject_url(subject.pk, anchor))
     dup = Chapter.objects.filter(subject=subject, version=version, grade=grade, title=title)
     if chapter:
         dup = dup.exclude(pk=chapter.pk)
@@ -2666,7 +2844,7 @@ def manage_chapter_save(request):
             request,
             f"「{grade} · {dict(VERSION_CHOICES)[version]}」下已经有同名章节「{title}」了",
         )
-        return redirect(_manage_url(anchor))
+        return redirect(_manage_subject_url(subject.pk, anchor))
     sort_raw = (request.POST.get("sort") or "").strip()
     sort = int(sort_raw) if sort_raw.isdigit() else (chapter.sort if chapter else 0)
     fields = {
@@ -2688,7 +2866,7 @@ def manage_chapter_save(request):
     else:
         chapter = Chapter.objects.create(subject=subject, **fields)
         messages.success(request, f"已添加章节「{title}」，可以在章节里继续添加小节")
-    return redirect(_manage_url(anchor))
+    return redirect(_manage_subject_url(subject.pk, anchor))
 
 
 @login_required
@@ -2701,7 +2879,7 @@ def manage_chapter_delete(request, pk):
     title = chapter.title
     chapter.delete()
     messages.success(request, f"章节「{title}」连同小节一起删掉了")
-    return redirect(_manage_url(f"lib-s{subject_id}"))
+    return redirect(_manage_subject_url(subject_id))
 
 
 @login_required
@@ -2720,22 +2898,22 @@ def manage_section_save(request):
             )
         except (ValueError, Chapter.DoesNotExist):
             messages.error(request, "没有找到所属章节")
-            return redirect(_manage_url("m-library"))
-    anchor = f"lib-c{chapter.pk}"
+            return redirect(_manage_library_url())
+    redirect_to = _manage_subject_url(chapter.subject_id, f"lib-c{chapter.pk}")
     title = (request.POST.get("title") or "").strip()[:60]
     if not title:
         messages.error(request, "小节名称不能为空")
-        return redirect(_manage_url(anchor))
+        return redirect(redirect_to)
     video_url = _clean_video_url(request.POST.get("video_url"))
     if video_url is None:
         messages.error(request, "视频讲解链接要以 http:// 或 https:// 开头")
-        return redirect(_manage_url(anchor))
+        return redirect(redirect_to)
     dup = Section.objects.filter(chapter=chapter, title=title)
     if section:
         dup = dup.exclude(pk=section.pk)
     if dup.exists():
         messages.error(request, f"这一章下面已经有同名小节「{title}」了")
-        return redirect(_manage_url(anchor))
+        return redirect(redirect_to)
     sort_raw = (request.POST.get("sort") or "").strip()
     sort = int(sort_raw) if sort_raw.isdigit() else (section.sort if section else 0)
     fields = {
@@ -2753,7 +2931,7 @@ def manage_section_save(request):
     else:
         Section.objects.create(chapter=chapter, **fields)
         messages.success(request, f"已给「{chapter.title}」添加小节「{title}」")
-    return redirect(_manage_url(anchor))
+    return redirect(redirect_to)
 
 
 @login_required
@@ -2763,10 +2941,11 @@ def manage_section_delete(request, pk):
     """板块 2：删除小节。"""
     section = get_object_or_404(Section, pk=pk)
     chapter_id = section.chapter_id
+    subject_id = section.chapter.subject_id
     title = section.title
     section.delete()
     messages.success(request, f"小节「{title}」已删除")
-    return redirect(_manage_url(f"lib-c{chapter_id}"))
+    return redirect(_manage_subject_url(subject_id, f"lib-c{chapter_id}"))
 
 
 # ---------------------------------------------------------------- 轻量 JSON 接口（自测用）

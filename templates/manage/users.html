@@ -1,0 +1,147 @@
+{% extends "manage/base_manage.html" %}
+{% block title %}用户管理 · 管理后台{% endblock %}
+{% block page_title %}用户管理{% endblock %}
+
+{% block content %}
+<p class="mg-hint mg-lead">有哪些用户、增删用户、修改基本信息和角色</p>
+
+<div class="mg-user-list">
+  {% for row in user_rows %}
+    <div class="mg-user">
+      <div class="mg-user-top">
+        <span class="mg-avatar">{{ row.profile.display_name|slice:":1" }}</span>
+        <div class="mg-user-main">
+          <div class="mg-user-name">
+            {{ row.profile.display_name }}
+            {% if row.is_self %}<span class="tag tag-soft">当前登录</span>{% endif %}
+            <span class="tag {% if row.is_root %}tag-warm{% else %}tag-soft{% endif %}">{{ row.role_label }}</span>
+          </div>
+          <p class="mg-user-meta">账号 {{ row.user.username }} · {{ row.profile.grade }}{% if row.profile.gender %} · {{ row.profile.gender }}{% endif %}{% if row.profile.school %} · {{ row.profile.school }}{% endif %}</p>
+          <p class="mg-user-meta">错题 {{ row.mistake_total }}（拍照 {{ row.photo_total }} / 资料 {{ row.library_total }}）· 试卷 {{ row.paper_total }} · 导出 {{ row.export_total }}</p>
+        </div>
+      </div>
+
+      <div class="mg-user-actions">
+        <details class="mg-fold">
+          <summary class="btn btn-sm">编辑资料</summary>
+          <form method="post" action="{% url 'notebook:manage_user_edit' row.user.pk %}" class="mg-form">
+            {% csrf_token %}
+            <div class="mg-form-grid">
+              <div class="field">
+                <label>登录账号</label>
+                <input class="input" name="username" value="{{ row.user.username }}"{% if row.is_self or row.is_root %} readonly{% endif %}>
+              </div>
+              <div class="field">
+                <label>昵称</label>
+                <input class="input" name="nickname" maxlength="30" value="{{ row.profile.nickname }}" placeholder="显示的名字">
+              </div>
+              <div class="field">
+                <label>角色</label>
+                <select class="input" name="role"{% if row.is_root or row.is_self %} disabled{% endif %}>
+                  {% for code, label in role_choices %}
+                    <option value="{{ code }}"{% if row.profile.role == code %} selected{% endif %}>{{ label }}</option>
+                  {% endfor %}
+                </select>
+                {% if row.is_root or row.is_self %}<input type="hidden" name="role" value="{{ row.profile.role }}">{% endif %}
+              </div>
+              <div class="field">
+                <label>年级</label>
+                <select class="input" name="grade">
+                  {% for code, label in grade_choices %}
+                    <option value="{{ code }}"{% if row.profile.grade == code %} selected{% endif %}>{{ label }}</option>
+                  {% endfor %}
+                </select>
+              </div>
+              <div class="field">
+                <label>性别</label>
+                <select class="input" name="gender">
+                  <option value="">不填</option>
+                  {% for code, label in gender_choices %}
+                    <option value="{{ code }}"{% if row.profile.gender == code %} selected{% endif %}>{{ label }}</option>
+                  {% endfor %}
+                </select>
+              </div>
+              <div class="field">
+                <label>学校</label>
+                <input class="input" name="school" maxlength="60" value="{{ row.profile.school }}" placeholder="选填">
+              </div>
+              <div class="field">
+                <label>邮箱</label>
+                <input class="input" type="email" name="email" value="{{ row.user.email }}" placeholder="选填">
+              </div>
+              <div class="field">
+                <label>重设密码</label>
+                <input class="input" type="text" name="password" autocomplete="new-password" placeholder="留空就不改，至少 6 位">
+              </div>
+            </div>
+            <button class="btn btn-primary btn-sm" type="submit">保存修改</button>
+          </form>
+        </details>
+        {% if not row.is_self and not row.is_root %}
+          <form method="post" action="{% url 'notebook:manage_user_delete' row.user.pk %}" data-confirm="确定删除用户「{{ row.profile.display_name }}」吗？他名下的错题、试卷和文档也会一起删掉。" class="mg-inline">
+            {% csrf_token %}
+            <button class="btn btn-sm btn-danger" type="submit">删除用户</button>
+          </form>
+        {% endif %}
+      </div>
+    </div>
+  {% empty %}
+    <p class="small muted">还没有用户。</p>
+  {% endfor %}
+</div>
+
+<details class="mg-fold mg-add">
+  <summary class="btn btn-sm btn-primary">＋ 新增用户</summary>
+  <form method="post" action="{% url 'notebook:manage_user_add' %}" class="mg-form">
+    {% csrf_token %}
+    <div class="mg-form-grid">
+      <div class="field">
+        <label>登录账号 *</label>
+        <input class="input" name="username" required placeholder="如 xiaoming">
+      </div>
+      <div class="field">
+        <label>初始密码 *</label>
+        <input class="input" type="text" name="password" required minlength="6" autocomplete="new-password" placeholder="至少 6 位">
+      </div>
+      <div class="field">
+        <label>昵称</label>
+        <input class="input" name="nickname" maxlength="30" placeholder="显示的名字">
+      </div>
+      <div class="field">
+        <label>角色</label>
+        <select class="input" name="role">
+          {% for code, label in role_choices %}
+            <option value="{{ code }}">{{ label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label>年级</label>
+        <select class="input" name="grade">
+          {% for code, label in grade_choices %}
+            <option value="{{ code }}">{{ label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label>性别</label>
+        <select class="input" name="gender">
+          <option value="">不填</option>
+          {% for code, label in gender_choices %}
+            <option value="{{ code }}">{{ label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label>学校</label>
+        <input class="input" name="school" maxlength="60" placeholder="选填">
+      </div>
+      <div class="field">
+        <label>邮箱</label>
+        <input class="input" type="email" name="email" placeholder="选填">
+      </div>
+    </div>
+    <button class="btn btn-primary btn-sm" type="submit">添加用户</button>
+  </form>
+</details>
+{% endblock %}

@@ -1,0 +1,22 @@
+{% extends "manage/base_manage.html" %}
+{% block title %}用户录题详情 · 管理后台{% endblock %}
+{% block page_title %}用户录题详情{% endblock %}
+
+{% block content %}
+<p class="mg-hint mg-lead">每个用户下分「拍照录入」和「资料录入」，点进用户看详细录题轨迹</p>
+
+<div class="rows">
+  {% for item in items %}
+    <a class="row-card" href="{% url 'notebook:manage_record_user' item.row.user.pk %}">
+      <span class="row-icon mg-initial">{{ item.row.profile.display_name|slice:":1" }}</span>
+      <span class="row-text">
+        <span class="row-name">{{ item.row.profile.display_name }} <span class="mg-at">@{{ item.row.user.username }}</span></span>
+        <span class="row-sub">共 {{ item.total_count }} 条 · 拍照 {{ item.photo_count }} 条 · 资料 {{ item.library_count }} 条</span>
+      </span>
+      <span class="row-go"><svg class="ico"><use href="#i-next"/></svg></span>
+    </a>
+  {% empty %}
+    <p class="small muted">还没有用户录题记录。</p>
+  {% endfor %}
+</div>
+{% endblock %}
