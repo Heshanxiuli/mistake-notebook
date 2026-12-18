@@ -4,7 +4,7 @@
 
 {% block header %}
 <header class="appbar center">
-  <a class="back" href="{% url 'notebook:home' %}" aria-label="返回">
+  <a class="back" href="{% if back_url %}{{ back_url }}{% else %}{% url 'notebook:home' %}{% endif %}" aria-label="返回">
     <svg class="ico"><use href="#i-back"/></svg>
   </a>
   <h2 class="appbar-title">错题录入</h2>
@@ -27,13 +27,20 @@
     </p>
     <div class="grid-2">
       <a class="btn btn-ghost" href="{% url 'notebook:notebook' %}">去错题本</a>
-      <a class="btn btn-primary" href="{% url 'notebook:mistake_capture' %}">继续录题</a>
+      {% if back_url %}
+        <a class="btn btn-primary" href="{{ back_url }}">回到资料</a>
+      {% else %}
+        <a class="btn btn-primary" href="{% url 'notebook:mistake_capture' %}">继续录题</a>
+      {% endif %}
     </div>
   </div>
 {% else %}
   <form method="post" enctype="multipart/form-data" id="create-form">
     {% csrf_token %}
-    {% if from_library %}<input type="hidden" name="from_library" value="1">{% endif %}
+    {% if from_library %}
+      <input type="hidden" name="from_library" value="1">
+      {% if back_url %}<input type="hidden" name="back" value="{{ back_url }}">{% endif %}
+    {% endif %}
 
     {% if from_library %}
       {# 资料里的练习是纯文字题：不放图片那一栏，进来先看题干与答案 #}
@@ -192,7 +199,7 @@
   </form>
 
   <div class="float-bar no-tab pair">
-    <a class="btn btn-ghost" href="{% url 'notebook:home' %}">取消</a>
+    <a class="btn btn-ghost" href="{% if back_url %}{{ back_url }}{% else %}{% url 'notebook:home' %}{% endif %}">取消</a>
     <button class="btn btn-primary" type="submit" form="create-form">
       <svg class="ico"><use href="#i-check"/></svg>
       确认

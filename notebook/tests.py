@@ -945,6 +945,61 @@ class UploadAndCrudTests(BaseSetUp):
         self.assertEqual(mistake.shots.count(), 0)
         self.assertEqual(self.client.session.get("pending_crops"), [])
 
+    def test_library_done_page_returns_to_material(self):
+        """从资料进来录完：成功页的按钮换成「回到资料」，点了回原来那一节，不再回拍照页。"""
+        self.login()
+        back = "/library/section/7/"
+        url = (
+            reverse("notebook:mistake_create")
+            + f"?stem=化简比：0.6:1.5&answer=2:5&subject={self.subject.pk}&from=library&back={back}"
+        )
+        page = self.client.get(url).content.decode()
+        self.assertIn(f'name="back" value="{back}"', page)
+
+        done = self.client.post(
+            reverse("notebook:mistake_create"),
+            {
+                "subject": self.subject.pk,
+                "stem": "化简比：0.6:1.5",
+                "answer": "2:5",
+                "from_library": "1",
+                "back": back,
+            },
+        ).content.decode()
+        self.assertIn("错题已收录", done)
+        self.assertIn("回到资料", done)
+        self.assertIn(f'href="{back}"', done)
+        self.assertNotIn("继续录题", done)
+
+        # 取消也回资料页，而不是回首页
+        page = self.client.get(url).content.decode()
+        self.assertIn(f'href="{back}">取消</a>', page)
+
+    def test_library_done_page_falls_back_when_back_is_missing_or_unsafe(self):
+        """没带来源页、或者来源不是站内路径：仍按原来的「继续录题」处理，不做站外跳转。"""
+        self.login()
+        done = self.client.post(
+            reverse("notebook:mistake_create"),
+            {"subject": self.subject.pk, "stem": "题一", "from_library": "1"},
+        ).content.decode()
+        self.assertIn("继续录题", done)
+        self.assertNotIn("回到资料", done)
+
+        done = self.client.post(
+            reverse("notebook:mistake_create"),
+            {"subject": self.subject.pk, "stem": "题二", "from_library": "1", "back": "//evil.example/x"},
+        ).content.decode()
+        self.assertIn("继续录题", done)
+        self.assertNotIn("回到资料", done)
+        self.assertNotIn("evil.example", done)
+
+        # 拍照录入（非资料）就算带了 back 也不显示「回到资料」
+        done = self.client.post(
+            reverse("notebook:mistake_create"),
+            {"subject": self.subject.pk, "stem": "题三", "back": "/library/section/7/"},
+        ).content.decode()
+        self.assertNotIn("回到资料", done)
+
     def test_delete_mistake(self):
         self.login()
         m = self.make_mistake()
@@ -1076,6 +1131,7 @@ class LibraryTests(BaseSetUp):
         self.assertContains(resp, "参考答案")
         self.assertNotContains(resp, "看答案")
         self.assertNotContains(resp, "class=\"float-bar no-tab single\"")
+        self.assertContains(resp, f"from=library&amp;back=/library/section/{section.pk}/")
 
     def test_create_page_prefills_stem(self):
         """从练习点「加入错题」，题干、答案和科目带到录入页。"""

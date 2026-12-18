@@ -566,6 +566,10 @@ def mistake_create(request):
     done = None
     locked_subject = None
     from_library = request.GET.get("from") == "library" or request.POST.get("from_library") == "1"
+    # 资料页点「加入错题」时把来源页面带过来，录完/取消能回到原来那一节继续看资料
+    back_url = (request.GET.get("back") or request.POST.get("back") or "").strip()
+    if not back_url.startswith("/") or back_url.startswith("//") or len(back_url) > 300:
+        back_url = ""
     all_crops = pending_crops(request)
     # 从资料练习带过来的题本身是纯文字题，不进拍照那条线：不显示、也不挂上残留的裁剪图
     crops = [] if from_library else all_crops
@@ -700,6 +704,7 @@ def mistake_create(request):
             "grades": GRADE_CHOICES,
             "locked_subject": locked_subject,
             "from_library": from_library,
+            "back_url": back_url if from_library else "",
             "crops": crops,
             "tags": KnowledgeTag.objects.all(),
             "statuses": Mistake._meta.get_field("status").choices,
