@@ -216,18 +216,13 @@
   cropBox.addEventListener("pointerup", endDrag);
   cropBox.addEventListener("pointercancel", endDrag);
 
-  /* 确认：按框选区域裁图 → 上传 → 问一句「提取文字 / 清晰图片」 */
+  /* 确认：按框选区域裁图 → 上传 → 问一句「原图录入 / 清晰图片」 */
   var sheet = document.getElementById("crop-actions");
-  var extractBtn = document.getElementById("btn-extract");
+  var originalBtn = document.getElementById("btn-original");
   var clearBtn = document.getElementById("btn-clear");
   var appendMode = root.getAttribute("data-append") === "1";
-  var ocrBase = root.getAttribute("data-ocr-base") || "/mistakes/new/";
   var enhanceBase = root.getAttribute("data-enhance-base") || "/mistakes/new/enhance/";
   var cropKey = "";
-
-  function joinUrl(base, query) {
-    return base + (base.indexOf("?") >= 0 ? "&" : "?") + query;
-  }
 
   confirmBtn.addEventListener("click", function () {
     if (!natural.w) return;
@@ -272,9 +267,10 @@
     }, "image/png");
   });
 
-  extractBtn.addEventListener("click", function () {
+  /* 原图录入：不认字、不修图，框选好的图直接带进录入页 */
+  originalBtn.addEventListener("click", function () {
     if (!cropKey) return;
-    location.href = joinUrl(nextUrl, "ocr=" + encodeURIComponent(cropKey));
+    location.href = nextUrl;
   });
 
   clearBtn.addEventListener("click", function () {

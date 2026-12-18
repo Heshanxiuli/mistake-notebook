@@ -525,49 +525,117 @@ class UploadAndCrudTests(BaseSetUp):
         self.assertTrue(mistake.image)
         self.assertEqual(self.client.session.get("pending_crops"), [])
 
-    def test_crop_confirm_offers_extract_and_clear(self):
-        """框好之后弹两个选项：提取文字 / 清晰图片。"""
+    def test_crop_confirm_offers_original_and_clear(self):
+        """框好之后弹两个选项：原图录入 / 清晰图片（「提取文字」已经换成「原图录入」）。"""
         self.login()
         page = self.client.get(reverse("notebook:mistake_capture")).content.decode()
-        self.assertIn('id="btn-extract"', page)
+        self.assertIn('id="btn-original"', page)
         self.assertIn('id="btn-clear"', page)
-        self.assertIn("提取文字", page)
+        self.assertIn("原图录入", page)
         self.assertIn("清晰图片", page)
+        self.assertNotIn("提取文字", page)
         self.assertIn('id="crop-actions"', page)
 
         from django.contrib.staticfiles import finders
 
         js = open(finders.find("js/capture.js"), encoding="utf-8").read()
-        self.assertIn("ocr=", js)
+        self.assertIn("btn-original", js)
+        self.assertNotIn("ocr=", js)
         self.assertIn("enhance/", js)
 
-    def test_extract_text_fills_stem(self):
-        """选「提取文字」：回到录入页，题干已经按图上的字填好。"""
+    def test_original_entry_drops_stem_box_and_puts_answer_under_photo(self):
+        """选「原图录入」进录入页：没有题干框，答案紧跟图片，右边有「AI生成答案」。"""
+        self.login()
+        data = self.client.post(
+            reverse("notebook:mistake_capture_upload"),
+            {"image": SimpleUploadedFile("crop.png", PNG_1PX, content_type="image/png")},
+        ).json()
+        page = self.client.get(reverse("notebook:mistake_create")).content.decode()
+        self.assertIn('class="shot-full"', page)
+        self.assertIn('id="btn-ai-answer"', page)
+        self.assertIn("AI生成答案", page)
+        self.assertIn('data-key="' + data["key"] + '"', page)
+        # 题干板块整块去掉：题干输入框、题干与答案标题、「+」补图都不在
+        self.assertNotIn("题干与答案", page)
+        self.assertNotIn('id="id_stem"', page)
+        self.assertNotIn('class="stem-add"', page)
+        self.assertIn("参考答案", page)
+        self.assertIn('id="id_answer"', page)
+        # 答案板块在图片下面、科目上面
+        shot_at = page.index('class="shot-full"')
+        answer_at = page.index("参考答案")
+        subject_at = page.index("选择科目")
+        self.assertLess(shot_at, answer_at)
+        self.assertLess(answer_at, subject_at)
+
+    def test_ai_answer_fills_answer_box_from_photo(self):
+        """点「AI生成答案」：照着图片认题再解题，把详细解答填进答案框。"""
         self.login()
         data = self.client.post(
             reverse("notebook:mistake_capture_upload"),
             {"image": SimpleUploadedFile("crop.png", PNG_1PX, content_type="image/png")},
         ).json()
         with mock.patch(
-            "notebook.ocr.read_text", return_value="一个圆的直径是 8 厘米，周长是多少？"
+            "notebook.ocr.read_text",
+            return_value="一个圆的直径是 8 厘米，周长是多少？（π 取 3.14）",
         ):
-            page = self.client.get(
-                reverse("notebook:mistake_create"), {"ocr": data["key"]}
-            ).content.decode()
-        self.assertIn("一个圆的直径是 8 厘米，周长是多少？", page)
-        self.assertIn("题干已经按图上的文字填好了", page)
+            resp = self.client.post(
+                reverse("notebook:mistake_ai_answer"),
+                {"key": data["key"], "subject": self.subject.pk},
+            )
+        self.assertEqual(resp.status_code, 200)
+        body = resp.json()
+        self.assertTrue(body["ok"])
+        self.assertTrue(body["text"].startswith("25.12 厘米"))
+        self.assertIn("解析：", body["text"])
+        self.assertIn("3.14 × 8", body["text"])
+        # 只是填答案，不会偷偷多出一道错题
+        self.assertEqual(Mistake.objects.count(), 0)
 
-    def test_extract_text_says_so_when_nothing_recognised(self):
+    def test_ai_answer_says_so_when_nothing_recognised(self):
+        """图上的字认不出来：老实说没认出，别乱填一个答案。"""
         self.login()
         data = self.client.post(
             reverse("notebook:mistake_capture_upload"),
             {"image": SimpleUploadedFile("crop.png", PNG_1PX, content_type="image/png")},
         ).json()
         with mock.patch("notebook.ocr.read_text", return_value=""):
-            page = self.client.get(
-                reverse("notebook:mistake_create"), {"ocr": data["key"]}
-            ).content.decode()
-        self.assertIn("没认出文字", page)
+            body = self.client.post(
+                reverse("notebook:mistake_ai_answer"),
+                {"key": data["key"], "subject": self.subject.pk},
+            ).json()
+        self.assertTrue(body["ok"])
+        self.assertIn("没能从图上认出", body["text"])
+        self.assertIn("自己写", body["text"])
+
+    def test_ai_answer_needs_subject_and_photo(self):
+        """没选科目、没有待录入的图：不生成，回一句能看懂的话。"""
+        self.login()
+        data = self.client.post(
+            reverse("notebook:mistake_capture_upload"),
+            {"image": SimpleUploadedFile("crop.png", PNG_1PX, content_type="image/png")},
+        ).json()
+        no_subject = self.client.post(
+            reverse("notebook:mistake_ai_answer"), {"key": data["key"]}
+        )
+        self.assertEqual(no_subject.status_code, 400)
+        self.assertFalse(no_subject.json()["ok"])
+        self.assertIn("科目", no_subject.json()["error"])
+
+        self.client.post(reverse("notebook:mistake_crop_drop", args=[data["key"]]))
+        no_photo = self.client.post(
+            reverse("notebook:mistake_ai_answer"), {"subject": self.subject.pk}
+        )
+        self.assertEqual(no_photo.status_code, 400)
+        self.assertFalse(no_photo.json()["ok"])
+        self.assertIn("图片", no_photo.json()["error"])
+
+        # 没登录不能白嫖
+        self.client.logout()
+        denied = self.client.post(
+            reverse("notebook:mistake_ai_answer"), {"subject": self.subject.pk}
+        )
+        self.assertEqual(denied.status_code, 302)
 
     def test_clear_image_page_replaces_crop(self):
         """选「清晰图片」：去手写 + 扫描增强，修完直接回录入页，不带题干。"""
@@ -672,7 +740,8 @@ class UploadAndCrudTests(BaseSetUp):
 
         entry = self.client.get(reverse("notebook:mistake_create")).content.decode()
         self.assertIn("题干补图 1 张", entry)
-        self.assertIn("stem-add", entry)
+        # 原图录入页不再有题干框和「+」按钮，补图缩略图照样列出来
+        self.assertNotIn('class="stem-add"', entry)
 
         self.client.post(
             reverse("notebook:mistake_create"),

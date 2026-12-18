@@ -306,8 +306,9 @@ def _ocr_stem(mistake):
 
     from .models import Mistake
 
-    # 只在题干还是空的时候写回去，别覆盖用户自己打的字
-    Mistake.objects.filter(pk=mistake.pk, stem="").update(stem=text)
+    # 只在题干还是空的时候写回去，别覆盖用户自己打的字；录入页还没保存的题（pk 为空）只认字不落库
+    if mistake.pk:
+        Mistake.objects.filter(pk=mistake.pk, stem="").update(stem=text)
     mistake.stem = text
     return text
 
@@ -327,11 +328,18 @@ def _local_solve(mistake):
     if not stem:
         # 认不出来（没装中文识别包 / 图太糊）：老实说明并给出可行的下一步
         head, tail = split_user_answer(user_answer)
-        parts = [
-            "这道题录的是拍照 / 裁剪图，系统没能从图上认出文字题干，自动解题拿不到题面。",
-            "想让它自动出答案：在错题详情里点「换一张图 / 改题干」，把题目文字补充进去，再回来点「系统 AI 生成」。",
-            "也可以改用「自定义生成」，直接填你自己写的答案。",
-        ]
+        if mistake.pk is None:
+            # 录入页「AI生成答案」：还没保存的题，提示直接在这个框里自己写
+            parts = [
+                "这道题目前是图片，系统没能从图上认出文字，自动解答拿不到题面。",
+                "可以直接在答案框里自己写；或者退回上一步，换一张拍得更清楚的图再点一次「AI生成答案」。",
+            ]
+        else:
+            parts = [
+                "这道题录的是拍照 / 裁剪图，系统没能从图上认出文字题干，自动解题拿不到题面。",
+                "想让它自动出答案：在错题详情里点「换一张图 / 改题干」，把题目文字补充进去，再回来点「系统 AI 生成」。",
+                "也可以改用「自定义生成」，直接填你自己写的答案。",
+            ]
         if tail:
             parts.append(tail)
         if user_analysis:
@@ -352,12 +360,12 @@ def _local_solve(mistake):
         hit = solver(_tidy(stem))
         if hit:
             answer, analysis = hit
-            if ocr_used:
+            if ocr_used and mistake.pk:
                 analysis = _OCR_NOTE + "\n" + analysis
             return {"answer": answer, "analysis": analysis, "engine": "local"}
 
     answer, analysis = _generic_analysis(mistake, user_answer, user_analysis)
-    if ocr_used:
+    if ocr_used and mistake.pk:
         analysis = _OCR_NOTE + "\n" + analysis
     return {"answer": answer, "analysis": analysis, "engine": "local"}
 
@@ -454,6 +462,44 @@ def generate_for(mistake):
     if not result.get("answer"):
         result["answer"] = "（见下方解析）"
     return result
+
+
+class _RawUpload:
+    """把内存里的图片字节包成 `_read_field` 认得的「上传字段」样子。"""
+
+    def __init__(self, raw):
+        self._raw = raw
+
+    def open(self, *args, **kwargs):
+        return self
+
+    def read(self, *args):
+        return self._raw
+
+    def close(self):
+        pass
+
+
+class PendingQuestion:
+    """录入页还没保存的题：只有一张刚框选的裁剪图，字段跟 Mistake 对齐，解题器照常能用。"""
+
+    def __init__(self, subject, raw, answer=""):
+        self.pk = None
+        self.subject = subject
+        self.stem = ""
+        self.answer = answer or ""
+        self.analysis = ""
+        self.difficulty = 2
+        self.image = _RawUpload(raw)
+
+
+def answer_text(result):
+    """拼成答案框里的一整段：第一行是结果，后面跟「解析：…」（跟资料练习带过来的格式一致）。"""
+    answer = (result.get("answer") or "").strip()
+    analysis = (result.get("analysis") or "").strip()
+    if analysis:
+        return f"{answer}\n解析：{analysis}" if answer else f"解析：{analysis}"
+    return answer
 
 
 def build_answers(paper, mode):

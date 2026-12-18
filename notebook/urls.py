@@ -61,6 +61,7 @@ urlpatterns = [
         views.mistake_enhance,
         name="mistake_enhance",
     ),
+    path("mistakes/new/ai-answer/", views.mistake_ai_answer, name="mistake_ai_answer"),
     path("mistakes/<int:pk>/", views.mistake_detail, name="mistake_detail"),
     path("mistakes/<int:pk>/delete/", views.mistake_delete, name="mistake_delete"),
     path("tags/add/", views.tag_add, name="tag_add"),

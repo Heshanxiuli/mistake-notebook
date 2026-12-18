@@ -18,7 +18,6 @@
       data-upload-url="{% url 'notebook:mistake_capture_upload' %}"
       data-next-url="{{ next_url }}"
       data-append="{{ append|yesno:'1,' }}"
-      data-ocr-base="{% url 'notebook:mistake_create' %}"
       data-enhance-base="/mistakes/new/enhance/">
   <section class="cam-stage" id="cam-stage">
     <video id="cam-video" playsinline autoplay muted></video>
@@ -63,16 +62,16 @@
     </button>
   </div>
 
-  <!-- 框好之后先问一句：要文字还是要干净的图 -->
+  <!-- 框好之后先问一句：要原图还是要干净的图 -->
   <div class="dialog" id="crop-actions" hidden>
     <div class="dialog-card">
       <h3 class="dialog-title">框选好了，下一步</h3>
       <p class="dialog-hint" style="margin-top:2px;">两个都能用，选错了可以回来重选</p>
 
-      <button class="answer-option" type="button" id="btn-extract">
+      <button class="answer-option" type="button" id="btn-original">
         <span class="answer-option-text">
-          <b>提取文字</b>
-          <small>把这一块上的题目认成文字，直接填进录入页的题干，认错的还能改</small>
+          <b>原图录入</b>
+          <small>框选的这一块直接当题目图片，答案可以点「AI生成答案」照图写出来，也能自己填</small>
         </span>
         <svg class="ico"><use href="#i-next"/></svg>
       </button>

@@ -573,7 +573,6 @@ def mistake_create(request):
     all_crops = pending_crops(request)
     # 从资料练习带过来的题本身是纯文字题，不进拍照那条线：不显示、也不挂上残留的裁剪图
     crops = [] if from_library else all_crops
-    ocr_state = ""
     if request.method == "POST":
         files = request.FILES
         # 拍照页框选好的图还没落到表单里：把它当成这次上传的图片
@@ -673,23 +672,6 @@ def mistake_create(request):
                 initial["subject"] = int(subject_id)
                 locked_subject = int(subject_id)
 
-        # 框选时选了「提取文字」：把这一块的题目认成文字，预填进题干（用户还能改）
-        ocr_key = (request.GET.get("ocr") or "").strip()
-        if crops and _CROP_KEY_RE.match(ocr_key) and any(c["key"] == ocr_key for c in crops):
-            try:
-                with default_storage.open(f"crops/{ocr_key}.png", "rb") as fh:
-                    raw = fh.read()
-                from .ocr import read_text
-
-                text = read_text(raw)
-            except (OSError, ImportError):
-                text = ""
-            if text:
-                initial["stem"] = text[:2000]
-                ocr_state = "ok"
-            else:
-                ocr_state = "empty"
-            ocr_key = "" if text else ocr_key
         form = MistakeQuickForm(initial=initial)
 
     return render(
@@ -708,9 +690,50 @@ def mistake_create(request):
             "crops": crops,
             "tags": KnowledgeTag.objects.all(),
             "statuses": Mistake._meta.get_field("status").choices,
-            "ocr_state": ocr_state,
             "capture_url": reverse("notebook:mistake_capture"),
         },
+    )
+
+
+@login_required
+@require_POST
+def mistake_ai_answer(request):
+    """录入页「AI生成答案」：照着上面刚框选的那张图，直接写一份详细解答回去填进答案框。
+
+    这时候错题还没保存，拿到的是 session 里待录入的裁剪图（crops/<key>.png）。
+    """
+    subjects = list(visible_subjects(request.user))
+    subject = None
+    subject_id = (request.POST.get("subject") or "").strip()
+    if subject_id.isdigit():
+        subject = next((s for s in subjects if s.pk == int(subject_id)), None)
+    if subject is None:
+        return JsonResponse(
+            {"ok": False, "error": "先在下面「选择科目」里选一科，再点 AI 生成答案"}, status=400
+        )
+
+    keys = [c["key"] for c in pending_crops(request)]
+    key = (request.POST.get("key") or "").strip()
+    if key not in keys:
+        key = keys[0] if keys else ""
+    if not key:
+        return JsonResponse(
+            {"ok": False, "error": "没找到刚才框选的题目图片，退回去重新拍一张"}, status=400
+        )
+    try:
+        with default_storage.open(f"crops/{key}.png", "rb") as fh:
+            raw = fh.read()
+    except OSError:
+        return JsonResponse(
+            {"ok": False, "error": "题目图片已经失效了，退回去重新拍一张"}, status=400
+        )
+
+    from .ai_answers import PendingQuestion, answer_text, generate_for
+
+    question = PendingQuestion(subject, raw, answer=(request.POST.get("answer") or "").strip())
+    result = generate_for(question)
+    return JsonResponse(
+        {"ok": True, "text": answer_text(result), "engine": result.get("engine", "")}
     )
 
 

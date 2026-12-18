@@ -2056,19 +2056,30 @@ select.input:invalid { color: #b6abc9; }
 }
 .shot-extra-del .ico { width: 12px; height: 12px; }
 
-/* 录入页：题干右下角的「+」 */
+/* 录入页：题干框 */
 .stem-wrap { position: relative; }
 .stem-wrap textarea {
-  min-height: 132px; padding-right: 50px; line-height: 1.6;
+  min-height: 132px; line-height: 1.6;
 }
-.stem-add {
-  position: absolute; right: 10px; bottom: 10px;
-  width: 34px; height: 34px;
-  display: flex; align-items: center; justify-content: center;
-  border-radius: 50%; background: #f5eeff;
-  color: var(--brand-600); text-decoration: none;
+
+/* 录入页：原图录入时，参考答案紧跟在题目图片下面，右边是「AI生成答案」 */
+.answer-label { margin-top: 16px; }
+.ai-answer-btn {
+  margin-left: auto;
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 6px 13px 6px 10px;
+  border: 0; border-radius: 999px;
+  background: linear-gradient(150deg, #b9a3ff, #8b5cf6);
+  color: #fff; font-size: 12.5px; font-weight: 700;
+  box-shadow: 0 6px 14px rgba(124, 58, 237, 0.22);
+  cursor: pointer;
+  transition: transform 0.12s ease, opacity 0.12s ease;
 }
-.stem-add .ico { width: 16px; height: 16px; }
+.ai-answer-btn:active { transform: scale(0.97); }
+.ai-answer-btn .ico { width: 13px; height: 13px; stroke-width: 2; }
+.ai-answer-btn[disabled] { opacity: .62; cursor: default; box-shadow: none; }
+.ai-answer-btn.is-busy .ico { animation: ai-spin 1.1s linear infinite; }
+@keyframes ai-spin { to { transform: rotate(360deg); } }
 
 /* 清晰图片页 */
 .enhance-screen { padding-bottom: 120px; }

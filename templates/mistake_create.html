@@ -45,36 +45,51 @@
     {% if from_library %}
       {# 资料里的练习是纯文字题：不放图片那一栏，进来先看题干与答案 #}
       {% include "partials/stem_answer.html" %}
-    {% else %}
-      {% if crops %}
-        <img class="shot-full" src="{{ crops.0.url }}" alt="已框选的错题">
-        {% if crops|length > 1 %}
-          <div class="shot-extra" id="shot-extra">
-            <p class="shot-extra-label">题干补图 {{ crops|length|add:"-1" }} 张（表格 / 图形）</p>
-            <div class="shot-extra-row">
-              {% for crop in crops %}
-                {% if not forloop.first %}
-                  <div class="shot-extra-item"
-                       data-drop-url="{% url 'notebook:mistake_crop_drop' crop.key %}">
-                    <img src="{{ crop.url }}" alt="补充图">
-                    <button type="button" class="shot-extra-del"
-                            aria-label="删掉这张补充图">
-                      <svg class="ico"><use href="#i-minus"/></svg>
-                    </button>
-                  </div>
-                {% endif %}
-              {% endfor %}
-            </div>
+    {% elif crops %}
+      {# 原图录入 / 清晰图片：图片就是题目，不摆题干框；答案紧跟图片，右边是「AI生成答案」 #}
+      <img class="shot-full" src="{{ crops.0.url }}" alt="已框选的错题">
+      {% if crops|length > 1 %}
+        <div class="shot-extra" id="shot-extra">
+          <p class="shot-extra-label">题干补图 {{ crops|length|add:"-1" }} 张（表格 / 图形）</p>
+          <div class="shot-extra-row">
+            {% for crop in crops %}
+              {% if not forloop.first %}
+                <div class="shot-extra-item"
+                     data-drop-url="{% url 'notebook:mistake_crop_drop' crop.key %}">
+                  <img src="{{ crop.url }}" alt="补充图">
+                  <button type="button" class="shot-extra-del"
+                          aria-label="删掉这张补充图">
+                    <svg class="ico"><use href="#i-minus"/></svg>
+                  </button>
+                </div>
+              {% endif %}
+            {% endfor %}
           </div>
-        {% endif %}
-      {% else %}
-        <a class="upload-box"
-           href="{% url 'notebook:mistake_capture' %}?next={{ request.get_full_path|urlencode }}">
-          <svg class="ico"><use href="#i-camera"/></svg>
-          <strong>拍错题 / 相册导入</strong>
-          <span class="small muted">拍完拖动框选、需要时右转，只留这一道题</span>
-        </a>
+        </div>
       {% endif %}
+
+      <div class="detail-label answer-label">
+        参考答案
+        <span class="label-pill" style="font-size:11px;padding:4px 10px;">选填</span>
+        <button type="button" class="ai-answer-btn" id="btn-ai-answer"
+                data-url="{% url 'notebook:mistake_ai_answer' %}"
+                data-key="{{ crops.0.key }}">
+          <svg class="ico"><use href="#i-sparkle"/></svg>
+          <span class="ai-answer-text">AI生成答案</span>
+        </button>
+      </div>
+      {{ form.answer }}
+      <p class="quick-tip ai-answer-tip" id="ai-answer-tip" style="margin-top:6px;">
+        <svg class="ico"><use href="#i-sparkle"/></svg>
+        点「AI生成答案」会照上面这张图里的题目写一份详细解答填进来，填完还能自己改；不点也能自己写
+      </p>
+    {% else %}
+      <a class="upload-box"
+         href="{% url 'notebook:mistake_capture' %}?next={{ request.get_full_path|urlencode }}">
+        <svg class="ico"><use href="#i-camera"/></svg>
+        <strong>拍错题 / 相册导入</strong>
+        <span class="small muted">拍完拖动框选、需要时右转，只留这一道题</span>
+      </a>
 
       <p class="quick-tip">
         <svg class="ico"><use href="#i-sparkle"/></svg>
@@ -188,7 +203,7 @@
       三档不够用就自己写一个，最多 12 个字；自己写的也能双击改名
     </p>
 
-    {% if not from_library %}
+    {% if not from_library and not crops %}
       {% include "partials/stem_answer.html" %}
     {% endif %}
 
@@ -209,40 +224,66 @@
 
 <script>
 (function () {
-  // 点「+」去补拍表格时页面会整页跳走，先把已经填好的题干、答案存一份，回来再填回去
-  var stem = document.getElementById("id_stem");
-  var answer = document.getElementById("id_answer");
-  var add = document.querySelector(".stem-add");
-  var key = "mistake-draft";
-
-  function saveDraft() {
-    if (!stem) return;
-    try {
-      sessionStorage.setItem(
-        key,
-        JSON.stringify({ stem: stem.value, answer: answer ? answer.value : "" })
-      );
-    } catch (err) {}
-  }
-
-  try {
-    var saved = sessionStorage.getItem(key);
-    if (saved) {
-      var draft = JSON.parse(saved);
-      if (stem && draft.stem) stem.value = draft.stem;
-      if (answer && draft.answer) answer.value = draft.answer;
-      sessionStorage.removeItem(key);
-    }
-  } catch (err) {}
-
-  if (add && stem) {
-    add.addEventListener("click", saveDraft);
-  }
-
   var form = document.getElementById("create-form");
-  if (form) {
-    form.addEventListener("submit", function () {
-      try { sessionStorage.removeItem(key); } catch (err) {}
+  var answerBox = document.getElementById("id_answer");
+
+  // 「AI生成答案」：拿上面刚框选的原图去问系统，把详细解答填进答案框，填完还能自己改
+  var aiBtn = document.getElementById("btn-ai-answer");
+  if (aiBtn && form && answerBox) {
+    var aiLabel = aiBtn.querySelector(".ai-answer-text");
+    var aiTip = document.getElementById("ai-answer-tip");
+
+    function resetAiBtn() {
+      aiBtn.disabled = false;
+      aiBtn.classList.remove("is-busy");
+      if (aiLabel) aiLabel.textContent = "AI生成答案";
+    }
+
+    aiBtn.addEventListener("click", function () {
+      if (aiBtn.disabled) return;
+      var picked = form.querySelector('input[name="subject"]:checked');
+      if (!picked) {
+        window.alert("先在下面「选择科目」里选一科，再点 AI生成答案");
+        return;
+      }
+      if (answerBox.value.trim() && !window.confirm("答案框里已经有内容了，重新生成会把它换掉，继续吗？")) {
+        return;
+      }
+      var token = form.querySelector('input[name="csrfmiddlewaretoken"]');
+      aiBtn.disabled = true;
+      aiBtn.classList.add("is-busy");
+      if (aiLabel) aiLabel.textContent = "正在生成…";
+
+      var fd = new FormData();
+      fd.append("key", aiBtn.getAttribute("data-key") || "");
+      fd.append("subject", picked.value);
+      fd.append("answer", answerBox.value);
+      fetch(aiBtn.getAttribute("data-url"), {
+        method: "POST",
+        credentials: "same-origin",
+        headers: {
+          "X-CSRFToken": token ? token.value : "",
+          "X-Requested-With": "XMLHttpRequest"
+        },
+        body: fd
+      })
+        .then(function (r) { return r.json(); })
+        .then(function (data) {
+          resetAiBtn();
+          if (!data.ok) {
+            window.alert(data.error || "这次没生成出来，稍后再点一次试试");
+            return;
+          }
+          answerBox.value = data.text || "";
+          // 生成的是多行详细解答，把框撑高一点，不用滚就能看全
+          answerBox.style.height = "auto";
+          answerBox.style.height = Math.min(answerBox.scrollHeight + 4, 260) + "px";
+          if (aiTip) aiTip.lastChild.textContent = " 答案已经生成并填进上面的框，不满意直接在里面改就行";
+        })
+        .catch(function () {
+          resetAiBtn();
+          window.alert("网络开小差了，没生成出来，再点一次试试");
+        });
     });
   }
 

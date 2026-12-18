@@ -1,34 +1,9 @@
-{% if ocr_state == 'ok' %}
-  <p class="quick-tip">
-    <svg class="ico"><use href="#i-sparkle"/></svg>
-    题干已经按图上的文字填好了，认错、漏字的地方直接在这里改
-  </p>
-{% elif ocr_state == 'empty' %}
-  <p class="quick-tip">
-    <svg class="ico"><use href="#i-info"/></svg>
-    这块图没认出文字来，手敲一下题干，或者退回上一步换张清楚的
-  </p>
-{% endif %}
-
 <div class="detail-label">
   题干与答案
   <span class="label-pill" style="font-size:11px;padding:4px 10px;">{{ grade }}</span>
 </div>
 <div class="stem-wrap">
   {{ form.stem }}
-  {% if not from_library %}
-    <a class="stem-add"
-       href="{% url 'notebook:mistake_capture' %}?next={{ request.get_full_path|urlencode }}&amp;append=1"
-       title="题干里的表格 / 图形没被提取出来？再拍一张补上">
-      <svg class="ico"><use href="#i-plus"/></svg>
-    </a>
-  {% endif %}
 </div>
-{% if not from_library %}
-  <p class="quick-tip" style="margin-top:2px;">
-    <svg class="ico"><use href="#i-info"/></svg>
-    OCR 只认文字；题干里的表格、图形点右下角「+」再拍一张，打印时跟题目一起带上
-  </p>
-{% endif %}
 <div style="height:10px"></div>
 {{ form.answer }}
