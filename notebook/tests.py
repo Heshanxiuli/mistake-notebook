@@ -934,12 +934,15 @@ class UploadAndCrudTests(BaseSetUp):
         preview = self.client.get(reverse("notebook:paper_print", args=[paper.pk]))
         self.assertContains(preview, mistake.shots.first().image.url)
         self.assertContains(preview, 'class="sheet-shot"')
-        # 题干已经有字，主照片不该再上卷子
-        self.assertNotContains(preview, mistake.image.url)
+        # 卷面统一排照片：题干有字也照样贴原图，题干文字不再重复排一遍
+        self.assertContains(preview, mistake.image.url)
+        self.assertContains(preview, 'class="sheet-photo"')
+        self.assertNotContains(preview, "带表格的题")
 
         word = self.client.get(reverse("notebook:paper_export", args=[paper.pk]) + "?format=word")
         html = word.content.decode("utf-8")
-        self.assertEqual(html.count("data:image/jpeg;base64,"), 1)
+        self.assertEqual(html.count("data:image/jpeg;base64,"), 2)
+        self.assertNotIn("带表格的题", html)
         # 补图压到 320×240 以内，跟题干一个量级
         self.assertIn('width="320"', html)
         txt = self.client.get(reverse("notebook:paper_export", args=[paper.pk]) + "?format=txt")
@@ -963,6 +966,31 @@ class UploadAndCrudTests(BaseSetUp):
 
         word = self.client.get(reverse("notebook:paper_export", args=[paper.pk]) + "?format=word")
         self.assertEqual(word.content.decode("utf-8").count("data:image/jpeg;base64,"), 1)
+        pdf = self.client.get(reverse("notebook:paper_export", args=[paper.pk]) + "?format=pdf")
+        self.assertEqual(pdf.status_code, 200)
+        self.assertTrue(pdf.content.startswith(b"%PDF"))
+
+    def test_paper_print_shows_photo_instead_of_extracted_stem(self):
+        """题干有字也统一只排照片：卷面不再一半题目排文字、一半排图片。"""
+        self.login()
+        shot = SimpleUploadedFile("q.png", make_png(900, 700), content_type="image/png")
+        m = self.make_mistake(stem="一件商品先降价 10%，再涨价 10%，现价怎么变？", image=shot)
+        self.assertTrue(m.has_text_stem)
+
+        self.client.post(reverse("notebook:paper_create"), {"ids": [m.pk]})
+        paper = Paper.objects.latest("id")
+
+        preview = self.client.get(reverse("notebook:paper_print", args=[paper.pk]))
+        self.assertContains(preview, 'class="sheet-photo"')
+        self.assertContains(preview, m.image.url)
+        self.assertNotContains(preview, "一件商品先降价")
+
+        body = self.client.get(
+            reverse("notebook:paper_export", args=[paper.pk]) + "?format=word"
+        ).content.decode("utf-8")
+        self.assertEqual(body.count("data:image/jpeg;base64,"), 1)
+        self.assertNotIn("一件商品先降价", body)
+
         pdf = self.client.get(reverse("notebook:paper_export", args=[paper.pk]) + "?format=pdf")
         self.assertEqual(pdf.status_code, 200)
         self.assertTrue(pdf.content.startswith(b"%PDF"))

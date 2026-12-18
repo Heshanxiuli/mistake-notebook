@@ -42,9 +42,14 @@
   </p>
 
   {% for item in items %}
-    <div class="sheet-item" id="q-{{ item.no }}">
-      <span class="no">{{ item.no }}.</span>{{ item.stem }}
-      {% if item.image and not item.has_text_stem %}<br><img src="{{ item.image.url }}" alt="第 {{ item.no }} 题">{% endif %}
+    <div class="sheet-item{% if item.image %} is-photo{% endif %}" id="q-{{ item.no }}">
+      <span class="no">{{ item.no }}.</span>
+      {% if item.image %}
+        {# 卷面统一按录入时的题目照片排版：有照片就不再排题干文字，避免有的题是字、有的题是图 #}
+        <img class="sheet-photo" src="{{ item.image.url }}" alt="第 {{ item.no }} 题">
+      {% else %}
+        {{ item.stem }}
+      {% endif %}
       {% for shot in item.shots.all %}<br><img class="sheet-shot" src="{{ shot.image.url }}" alt="第 {{ item.no }} 题的补充图">{% endfor %}
     </div>
   {% empty %}
@@ -81,7 +86,7 @@
   </button>
   <button class="btn" type="button" id="share-open">
     <svg class="ico"><use href="#i-share"/></svg>
-    分享到第三方
+    分享到
   </button>
   <button class="btn{% if paper.answer_mode != 'none' %} is-on{% endif %}" type="button" id="answers-open">
     <svg class="ico"><use href="#i-sparkle"/></svg>
@@ -214,10 +219,10 @@
   </div>
 </div>
 
-<!-- 分享到第三方 -->
+<!-- 分享到 -->
 <div class="dialog" id="dlg-share" hidden>
   <div class="dialog-card">
-    <h3 class="dialog-title">分享到第三方</h3>
+    <h3 class="dialog-title">分享到</h3>
     <p class="dialog-label">选择软件</p>
     <div class="chip-row" data-share-apps>
       <button class="chip is-on" type="button" data-app="微信">微信</button>

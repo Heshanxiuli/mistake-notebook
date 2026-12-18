@@ -310,10 +310,10 @@ def paper_to_word_html(title, subject_name, items, answers=None) -> str:
     items = list(items)
     rows = []
     for i, m in enumerate(items, start=1):
-        # 纯图片题：号码后面直接放图；题干已经有字的，照片不再贴一遍
-        stem = m.stem.strip() or ("" if m.image else "（未填写题干）")
+        # 卷面统一按录入时的题目照片排版：有照片就不排题干文字，没照片才排题干
+        data = _read_image(m) if m.image else None
+        stem = "" if data else (m.stem.strip() or ("（未填写题干）" if not m.image else ""))
         picture = ""
-        data = None if m.has_text_stem else _read_image(m)
         shots = _read_shots(m)
         if data:
             # 图和题号写在同一段里（中间用 <br>），Word 分页时才不会把图甩到下一页去；
@@ -423,8 +423,9 @@ def paper_to_pdf(title, subject_name, items, answers=None) -> bytes:
         Paragraph("一、题目", part),
     ]
     for i, m in enumerate(items, start=1):
-        # 纯图片题：号码后面直接放图；题干已经有字的，照片不再贴一遍
-        stem = m.stem.strip() or ("" if m.image else "（未填写题干）")
+        # 卷面统一按录入时的题目照片排版：有照片就不排题干文字，没照片才排题干
+        data = _read_image(m) if m.image else None
+        stem = "" if data else (m.stem.strip() or ("（未填写题干）" if not m.image else ""))
         block = [
             Paragraph(_xml(f"{i}. {stem}".strip()), base),
             Paragraph(
@@ -432,7 +433,6 @@ def paper_to_pdf(title, subject_name, items, answers=None) -> bytes:
                 meta,
             ),
         ]
-        data = None if m.has_text_stem else _read_image(m)
         shots = _read_shots(m)
         if data:
             flowable = _pdf_image(data)
