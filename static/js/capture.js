@@ -166,7 +166,7 @@
     img.src = photo.src;
   });
 
-  /* 拖动框 / 拖四角 */
+  /* 拖动框 / 拖四角 / 拖四条边：data-handle 是 nw/ne/sw/se 或 n/e/s/w */
   cropBox.addEventListener("pointerdown", function (e) {
     var handle = e.target.closest("[data-handle]");
     var r = imageRect();
@@ -177,7 +177,7 @@
       box: { x: box.x, y: box.y, w: box.w, h: box.h },
       rect: r,
     };
-    cropBox.setPointerCapture(e.pointerId);
+    try { cropBox.setPointerCapture(e.pointerId); } catch (err) {}
     e.preventDefault();
   });
 

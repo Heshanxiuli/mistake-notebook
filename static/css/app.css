@@ -1981,6 +1981,22 @@ select.input:invalid { color: #b6abc9; }
 .crop-handle.ne { right: -10px; top: -10px; cursor: nesw-resize; }
 .crop-handle.sw { left: -10px; bottom: -10px; cursor: nesw-resize; }
 .crop-handle.se { right: -10px; bottom: -10px; cursor: nwse-resize; }
+/* 四条边也能拉：边框两侧各留半圈热区，边框正中放一颗小胶囊提示可以拖 */
+.crop-edge { position: absolute; touch-action: none; }
+.crop-edge::after {
+  content: ""; position: absolute; left: 50%; top: 50%;
+  transform: translate(-50%, -50%);
+  width: 32px; height: 7px;
+  background: #fff; border: 1.5px solid #a98bff; border-radius: 999px;
+  box-sizing: border-box;
+}
+.crop-edge.edge-n, .crop-edge.edge-s { left: 16px; right: 16px; height: 24px; cursor: ns-resize; }
+.crop-edge.edge-n { top: -12px; }
+.crop-edge.edge-s { bottom: -12px; }
+.crop-edge.edge-w, .crop-edge.edge-e { top: 16px; bottom: 16px; width: 24px; cursor: ew-resize; }
+.crop-edge.edge-w { left: -12px; }
+.crop-edge.edge-e { right: -12px; }
+.crop-edge.edge-w::after, .crop-edge.edge-e::after { width: 7px; height: 32px; }
 
 .capture-tip {
   margin: 0; padding: 10px 16px; text-align: center;
@@ -2194,3 +2210,23 @@ select.input:invalid { color: #b6abc9; }
 .enh-crop-handle[data-corner="ne"] { right: -14px; top: -14px; cursor: nesw-resize; }
 .enh-crop-handle[data-corner="sw"] { left: -14px; bottom: -14px; cursor: nesw-resize; }
 .enh-crop-handle[data-corner="se"] { right: -14px; bottom: -14px; cursor: nwse-resize; }
+/* 四条边也能拉：边框两侧留热区，边中间一颗小胶囊提示可拖 */
+.enh-crop-edge { position: absolute; touch-action: none; }
+.enh-crop-edge::after {
+  content: ""; position: absolute; left: 50%; top: 50%;
+  transform: translate(-50%, -50%);
+  width: 32px; height: 7px;
+  background: #fff; border: 1.5px solid var(--brand-600); border-radius: 999px;
+  box-sizing: border-box;
+}
+.enh-crop-edge[data-corner="n"], .enh-crop-edge[data-corner="s"] {
+  left: 16px; right: 16px; height: 24px; cursor: ns-resize;
+}
+.enh-crop-edge[data-corner="n"] { top: -12px; }
+.enh-crop-edge[data-corner="s"] { bottom: -12px; }
+.enh-crop-edge[data-corner="w"], .enh-crop-edge[data-corner="e"] {
+  top: 16px; bottom: 16px; width: 24px; cursor: ew-resize;
+}
+.enh-crop-edge[data-corner="w"] { left: -12px; }
+.enh-crop-edge[data-corner="e"] { right: -12px; }
+.enh-crop-edge[data-corner="w"]::after, .enh-crop-edge[data-corner="e"]::after { width: 7px; height: 32px; }

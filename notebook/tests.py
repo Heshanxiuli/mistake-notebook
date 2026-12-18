@@ -548,6 +548,22 @@ class UploadAndCrudTests(BaseSetUp):
         self.assertNotIn("ocr=", js)
         self.assertIn("enhance/", js)
 
+    def test_crop_box_edges_can_resize_box(self):
+        """框选框除了四个角，四条边也能拖着改大小（n/e/s/w 四条边各一个把手）。"""
+        self.login()
+        page = self.client.get(reverse("notebook:mistake_capture")).content.decode()
+        for side in ["n", "e", "s", "w"]:
+            self.assertIn('class="crop-edge edge-%s" data-handle="%s"' % (side, side), page)
+        for corner in ["nw", "ne", "sw", "se"]:
+            self.assertIn('class="crop-handle %s" data-handle="%s"' % (corner, corner), page)
+        # 拖动逻辑按 data-handle 里的 n/e/s/w 决定挪哪条边，四角老能力不受影响
+        from django.contrib.staticfiles import finders
+
+        js = open(finders.find("js/capture.js"), encoding="utf-8").read()
+        self.assertIn('closest("[data-handle]")', js)
+        for key in ['indexOf("w")', 'indexOf("e")', 'indexOf("n")', 'indexOf("s")']:
+            self.assertIn(key, js)
+
     def test_original_entry_drops_stem_box_and_puts_answer_under_photo(self):
         """选「原图录入」进录入页：没有题干框，答案紧跟图片，右边有「AI生成答案」。"""
         self.login()
@@ -698,6 +714,11 @@ class UploadAndCrudTests(BaseSetUp):
         self.assertIn('id="paint-canvas"', html)
         self.assertIn('id="crop-layer"', html)
         self.assertIn(f"/mistakes/new/enhance/{key}/hd/", html)
+        # 裁剪框：四角圆点 + 四条边（n/e/s/w）都能拖
+        for corner in ["nw", "ne", "sw", "se"]:
+            self.assertIn('class="enh-crop-handle" data-corner="%s"' % corner, html)
+        for side in ["n", "e", "s", "w"]:
+            self.assertIn('class="enh-crop-edge" data-corner="%s"' % side, html)
 
     def test_clear_image_page_replaces_crop(self):
         """点「确认修改」：画布上改好的图顶替裁剪图，进录入页（录入页不变）。"""

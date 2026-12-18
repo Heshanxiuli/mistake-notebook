@@ -21,6 +21,10 @@
     <!-- 裁剪层：盖在画布上的一层，四角圆点拖范围，框里按住能整体挪 -->
     <div class="crop-layer" id="crop-layer" hidden>
       <div class="enh-crop-box" id="crop-box">
+        <span class="enh-crop-edge" data-corner="n"></span>
+        <span class="enh-crop-edge" data-corner="e"></span>
+        <span class="enh-crop-edge" data-corner="s"></span>
+        <span class="enh-crop-edge" data-corner="w"></span>
         <span class="enh-crop-handle" data-corner="nw"></span>
         <span class="enh-crop-handle" data-corner="ne"></span>
         <span class="enh-crop-handle" data-corner="sw"></span>
@@ -456,7 +460,7 @@
   cropBox.addEventListener("pointerdown", function (event) {
     if (busy || mode !== "crop" || !crop) return;
     event.preventDefault();
-    var handle = event.target.closest ? event.target.closest(".enh-crop-handle") : null;
+    var handle = event.target.closest ? event.target.closest("[data-corner]") : null;
     var corner = handle ? handle.getAttribute("data-corner") : "move";
     cropDrag = { corner: corner, start: fraction(event), box: { l: crop.l, t: crop.t, r: crop.r, b: crop.b } };
     try { cropBox.setPointerCapture(event.pointerId); } catch (err) {}
