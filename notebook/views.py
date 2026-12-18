@@ -13,6 +13,7 @@ import json
 import base64
 import os
 import re
+import secrets
 import threading
 import uuid
 from datetime import datetime, time, timedelta
@@ -55,6 +56,9 @@ from .models import (
     ROLE_CHOICES,
     VERSION_CHOICES,
     Chapter,
+    ClassMember,
+    Classroom,
+    ClassShare,
     DocTrace,
     Document,
     Folder,
@@ -89,6 +93,69 @@ def paper_folder(user):
     if not folder:
         folder = Folder.objects.create(owner=user, name="试题卷文件夹", is_paper=True)
     return folder
+
+
+SHARED_FOLDER_NAME = "教师分享文件"
+_INVITE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+
+
+def shared_folder(user):
+    """取学生的「教师分享文件」文件夹：收到老师转发的文件时才创建，之前不显示。"""
+    folder = Folder.objects.filter(owner=user, is_shared=True).first()
+    if folder:
+        return folder
+    # 学生自己要是先建过同名文件夹，先给它让个路，别把学生自己的文件夹锁了
+    conflict = Folder.objects.filter(owner=user, name=SHARED_FOLDER_NAME).first()
+    if conflict:
+        conflict.name = "我的分享文件"
+        conflict.save(update_fields=["name"])
+    return Folder.objects.create(owner=user, name=SHARED_FOLDER_NAME, is_shared=True)
+
+
+def _new_invite_code():
+    """生成一个 6 位邀请码（去掉 0/O/1/I 这种容易看混的字符），撞了就重来。"""
+    for _ in range(40):
+        code = "".join(secrets.choice(_INVITE_ALPHABET) for _ in range(6))
+        if not Classroom.objects.filter(invite_code=code).exists():
+            return code
+    return uuid.uuid4().hex[:6].upper()
+
+
+def _deliver_class_share(share, student):
+    """把一份班级转发的文档复制到学生的「教师分享文件」里；已经收到过就跳过。"""
+    source = share.document
+    if Document.objects.filter(owner=student, share_source=share).exists():
+        return None
+    if Document.objects.filter(owner=student, share_source__document=source).exists():
+        return None
+    try:
+        with source.file.open("rb") as fh:
+            data = fh.read()
+    except Exception:
+        return None
+    folder = shared_folder(student)
+    filename = os.path.basename(source.file.name or "") or f"{source.title}.{source.fmt}"
+    doc = Document(
+        owner=student,
+        folder=folder,
+        title=source.title,
+        grade=get_profile(student).grade,
+        fmt=source.fmt,
+        size_bytes=source.size_bytes or len(data),
+        share_source=share,
+    )
+    doc.file.save(filename, ContentFile(data), save=False)
+    doc.save()
+    return doc
+
+
+def _deliver_share_to_members(share):
+    """把刚转发的文件送到班级里现有的每个学生手里，返回这次新送达的人数。"""
+    delivered = 0
+    for member in share.classroom.members.select_related("student", "student__profile"):
+        if _deliver_class_share(share, member.student):
+            delivered += 1
+    return delivered
 
 
 def current_grade(user):
@@ -953,9 +1020,22 @@ def documents(request):
     paper_folder(request.user)
     folders = list(
         request.user.folders.annotate(
-            doc_count=Count("documents", filter=Q(documents__grade=grade))
-        ).order_by("-is_default", "-is_paper", "id")
+            grade_count=Count("documents", filter=Q(documents__grade=grade)),
+            total_count=Count("documents"),
+        ).order_by("-is_default", "-is_paper", "-is_shared", "id")
     )
+    # 「教师分享文件」按收到的全部文件计数，不跟当前年级走；
+    # 老师还没发过文件时（列表为空）不显示这个文件夹。
+    visible_folders = []
+    for folder in folders:
+        if folder.is_shared:
+            folder.doc_count = folder.total_count
+            if not folder.total_count:
+                continue
+        else:
+            folder.doc_count = folder.grade_count
+        visible_folders.append(folder)
+    folders = visible_folders
     docs = list(
         request.user.documents.filter(grade=grade)
         .select_related("folder", "paper")
@@ -1026,11 +1106,13 @@ def folder_detail(request, pk):
     q = request.GET.get("q", "").strip()
     grade = current_grade(request.user)
 
-    documents = (
-        []
-        if folder.is_paper
-        else list(folder.documents.filter(grade=grade).order_by("-created_at"))
-    )
+    if folder.is_paper:
+        documents = []
+    elif folder.is_shared:
+        # 老师分享的文件不按学生当前年级过滤，收到什么就都能看到
+        documents = list(folder.documents.order_by("-created_at"))
+    else:
+        documents = list(folder.documents.filter(grade=grade).order_by("-created_at"))
     papers = []
     if folder.is_paper:
         papers = list(
@@ -1072,6 +1154,9 @@ def folder_clear(request, pk):
     """文件夹页的垃圾桶入口：确认后清空这个文件夹（试题卷文件夹清空当前年级的试卷）。"""
     folder = get_object_or_404(Folder, pk=pk, owner=request.user)
     grade = current_grade(request.user)
+    if folder.is_shared:
+        messages.warning(request, "「教师分享文件」是老师发来的资料，不能删除")
+        return redirect("notebook:folder_detail", pk=folder.pk)
     if folder.is_paper:
         count = request.user.papers.filter(grade=grade).count()
         request.user.papers.filter(grade=grade).delete()
@@ -1092,6 +1177,8 @@ def folder_clear(request, pk):
 def folder_rename(request, pk):
     """双击文件夹名改名（前端 fetch 调用，回 JSON）。"""
     folder = get_object_or_404(Folder, pk=pk, owner=request.user)
+    if folder.is_shared:
+        return JsonResponse({"ok": False, "error": "「教师分享文件」不能改名"}, status=400)
     name = (request.POST.get("name") or "").strip()[:30]
     if not name:
         return JsonResponse({"ok": False, "error": "文件夹名字不能为空"}, status=400)
@@ -1116,6 +1203,9 @@ def folder_delete(request, pk):
         return redirect("notebook:documents")
     if folder.is_paper:
         messages.warning(request, "试题卷文件夹不能删除，练习卷都收在这里")
+        return redirect("notebook:documents")
+    if folder.is_shared:
+        messages.warning(request, "「教师分享文件」是老师发来的资料，不能删除")
         return redirect("notebook:documents")
     target = default_folder(request.user)
     moved = folder.documents.update(folder=target)
@@ -1368,7 +1458,7 @@ def paper_answers(request, pk):
 
 @login_required
 def paper_print(request, pk):
-    """打印预览：套卷命名、题型排序、格式·下载、分享到第三方。"""
+    """打印预览：套卷命名、题型排序、格式·下载、分享到。"""
     paper = get_object_or_404(
         Paper.objects.select_related("subject"), pk=pk, owner=request.user
     )
@@ -1637,6 +1727,22 @@ def document_view(request, pk):
     doc = get_object_or_404(
         Document.objects.select_related("folder", "paper"), pk=pk, owner=request.user
     )
+    profile = get_profile(request.user)
+    is_manager = profile.is_manager
+    class_contacts = []
+    if is_manager:
+        for clazz in (
+            Classroom.objects.filter(owner=request.user)
+            .annotate(member_count=Count("members"))
+            .order_by("-created_at", "-id")
+        ):
+            class_contacts.append(
+                {
+                    "id": clazz.pk,
+                    "label": f"{clazz.name} · {clazz.subject_name}",
+                    "sub": f"{clazz.school} · {clazz.member_count} 位学生 · {clazz.teacher_name}",
+                }
+            )
     page_numbers = range(1, _pdf_page_count(doc) + 1) if doc.fmt == "pdf" else []
     return render(
         request,
@@ -1649,6 +1755,8 @@ def document_view(request, pk):
             "is_text": doc.fmt == "txt",
             "page_numbers": page_numbers,
             "grade": get_profile(request.user).grade,
+            "is_manager": is_manager,
+            "class_contacts": class_contacts,
         },
     )
 
@@ -1811,9 +1919,38 @@ def paper_rename(request, pk):
 
 @login_required
 @require_POST
+def document_share_class(request, pk):
+    """转发弹层里的「班级」通道：把管理员的文档转发到自己创建的某个班级。"""
+    if not get_profile(request.user).is_manager:
+        return JsonResponse({"ok": False, "error": "只有管理员可以转发到班级"}, status=403)
+    doc = get_object_or_404(Document, pk=pk, owner=request.user)
+    raw_id = request.POST.get("classroom") or ""
+    classroom = (
+        Classroom.objects.filter(pk=int(raw_id), owner=request.user).first()
+        if raw_id.isdigit()
+        else None
+    )
+    if not classroom:
+        return JsonResponse({"ok": False, "error": "请先选择一个你创建的班级"}, status=400)
+    share, _ = ClassShare.objects.get_or_create(classroom=classroom, document=doc)
+    delivered = _deliver_share_to_members(share)
+    total = classroom.members.count()
+    if not total:
+        msg = f"已转发到「{classroom.name}」，班级里还没有学生，等学生用邀请码加入后会自动收到"
+    elif delivered:
+        msg = f"已转发到「{classroom.name}」，{delivered} 位学生收到了「{doc.title}」"
+    else:
+        msg = f"「{classroom.name}」的学生都已经收到过「{doc.title}」了"
+    return JsonResponse({"ok": True, "message": msg, "delivered": delivered})
+
+
+@login_required
+@require_POST
 def document_rename(request, pk):
     """双击文档名改名（前端 fetch 调用，回 JSON）。"""
     doc = get_object_or_404(Document, pk=pk, owner=request.user)
+    if doc.share_source_id or (doc.folder and doc.folder.is_shared):
+        return JsonResponse({"ok": False, "error": "老师分享的文件不能改名"}, status=400)
     name = (request.POST.get("name") or "").strip()[:60]
     if not name:
         return JsonResponse({"ok": False, "error": "文档名字不能为空"}, status=400)
@@ -1830,6 +1967,11 @@ def document_delete(request, pk):
     """删除导出的文档（连同磁盘上的文件一起删）。"""
     doc = get_object_or_404(Document, pk=pk, owner=request.user)
     folder = doc.folder
+    if doc.share_source_id or (folder and folder.is_shared):
+        messages.warning(request, "老师分享的文件不能删除")
+        if folder:
+            return redirect("notebook:folder_detail", pk=folder.pk)
+        return redirect("notebook:documents")
     if doc.file:
         doc.file.delete(save=False)
     doc.delete()
@@ -1850,6 +1992,52 @@ def mine(request):
             "profile": profile,
             "grades": GRADE_CHOICES,
             "stats": user_stats(request.user, profile.grade),
+            "my_class_count": request.user.class_memberships.count(),
+        },
+    )
+
+
+@login_required
+def join_class(request):
+    """学生端「加入班级」：输入老师给的邀请码进班，并收到老师之前发过的文件。"""
+    if request.method == "POST":
+        code = re.sub(r"\s+", "", request.POST.get("code") or "").upper()[:8]
+        if not code:
+            messages.warning(request, "请输入老师给的邀请码")
+            return redirect("notebook:join_class")
+        classroom = Classroom.objects.filter(invite_code=code).first()
+        if not classroom:
+            messages.warning(request, "邀请码不对，再和老师确认一下")
+            return redirect("notebook:join_class")
+        member, created = ClassMember.objects.get_or_create(
+            classroom=classroom, student=request.user
+        )
+        if created:
+            shared_count = 0
+            for share in classroom.shares.select_related("document"):
+                if _deliver_class_share(share, request.user):
+                    shared_count += 1
+            msg = f"已加入「{classroom.name}」（{classroom.subject_name} · {classroom.teacher_name}）"
+            if shared_count:
+                msg += f"，老师分享的 {shared_count} 个文件已放进「{SHARED_FOLDER_NAME}」"
+            messages.success(request, msg)
+        else:
+            messages.info(request, f"你已经加入了「{classroom.name}」")
+        return redirect("notebook:join_class")
+    classrooms = list(
+        Classroom.objects.filter(members__student=request.user)
+        .annotate(
+            member_count=Count("members", distinct=True),
+            shared_count=Count("shares", distinct=True),
+        )
+        .order_by("-id")
+    )
+    return render(
+        request,
+        "join_class.html",
+        {
+            "active_tab": "mine",
+            "classrooms": classrooms,
         },
     )
 
@@ -2106,7 +2294,10 @@ def _build_manage_users(current_user):
             photo_total=Count("mistakes", filter=Q(mistakes__from_library=False), distinct=True),
             library_total=Count("mistakes", filter=Q(mistakes__from_library=True), distinct=True),
             paper_total=Count("papers", distinct=True),
-            export_total=Count("documents", distinct=True),
+            # 导出文件只算自己导出的，不算老师转发来的副本
+            export_total=Count(
+                "documents", filter=Q(documents__share_source__isnull=True), distinct=True
+            ),
         )
         .order_by("id")
     )
@@ -2255,7 +2446,11 @@ def _build_manage_papers(user_rows):
             }
         )
     docs_by_owner = {}
-    for doc in Document.objects.select_related("folder", "paper").order_by("-created_at", "-id"):
+    for doc in (
+        Document.objects.filter(share_source__isnull=True)
+        .select_related("folder", "paper")
+        .order_by("-created_at", "-id")
+    ):
         docs_by_owner.setdefault(doc.owner_id, []).append(
             {
                 "id": doc.pk,
@@ -2349,7 +2544,9 @@ def _build_usage_overview(user_rows):
             "library": total - photo,
             "active_users": qs.values("owner_id").distinct().count(),
             "papers": Paper.objects.filter(created_at__gte=since).count(),
-            "exports": Document.objects.filter(created_at__gte=since).count(),
+            "exports": Document.objects.filter(
+                created_at__gte=since, share_source__isnull=True
+            ).count(),
         }
 
     windows = [
@@ -2462,8 +2659,9 @@ def manage_dashboard(request):
     usage = _build_usage_overview(user_rows)
     week_total = usage["windows"][1]["total"]
     paper_total = Paper.objects.count()
-    doc_total = Document.objects.count()
+    doc_total = Document.objects.filter(share_source__isnull=True).count()
     subject_total = Subject.objects.count()
+    class_total = Classroom.objects.filter(owner=request.user).count()
     entries = [
         {
             "key": "users",
@@ -2500,6 +2698,13 @@ def manage_dashboard(request):
             "icon": "i-sparkle",
             "url": reverse("notebook:manage_usage"),
         },
+        {
+            "key": "classes",
+            "title": "创建班级",
+            "sub": f"已创建 {class_total} 个班级 · 学科建班、生成邀请码、转发文件",
+            "icon": "i-class",
+            "url": reverse("notebook:manage_classes"),
+        },
     ]
     return render(
         request,
@@ -2512,6 +2717,68 @@ def manage_dashboard(request):
             "total_subjects": subject_total,
             "known_rate": round(known * 100 / total) if total else 0,
             "entries": entries,
+        },
+    )
+
+
+@login_required
+@manager_required
+def manage_classes(request):
+    """板块 6：创建班级——列出当前管理员创建的班级，右下角「＋」进创建页。"""
+    classrooms = list(
+        Classroom.objects.filter(owner=request.user)
+        .annotate(
+            member_count=Count("members", distinct=True),
+            shared_count=Count("shares", distinct=True),
+        )
+        .order_by("-created_at", "-id")
+    )
+    for clazz in classrooms:
+        clazz.member_names = [
+            member.student.profile.display_name
+            for member in clazz.members.select_related("student", "student__profile").order_by(
+                "joined_at", "id"
+            )[:6]
+        ]
+    return render(
+        request,
+        "manage/classes.html",
+        {
+            "active_tab": "mine",
+            "classrooms": classrooms,
+        },
+    )
+
+
+@login_required
+@manager_required
+def manage_class_create(request):
+    """创建班级：填学科名字、所属学校、班级名字、教师名字，建好就生成邀请码。"""
+    data = {"subject_name": "", "school": "", "name": "", "teacher_name": ""}
+    if request.method == "POST":
+        data = {
+            "subject_name": (request.POST.get("subject_name") or "").strip()[:20],
+            "school": (request.POST.get("school") or "").strip()[:60],
+            "name": (request.POST.get("name") or "").strip()[:60],
+            "teacher_name": (request.POST.get("teacher_name") or "").strip()[:30],
+        }
+        if not all(data.values()):
+            messages.warning(request, "学科名字、所属学校、班级名字、教师名字都要填上")
+        else:
+            classroom = Classroom.objects.create(
+                owner=request.user, invite_code=_new_invite_code(), **data
+            )
+            messages.success(
+                request,
+                f"班级「{classroom.name}」创建好了，邀请码：{classroom.invite_code}，发给学生就能加入",
+            )
+            return redirect("notebook:manage_classes")
+    return render(
+        request,
+        "manage/class_create.html",
+        {
+            "active_tab": "mine",
+            "form": data,
         },
     )
 

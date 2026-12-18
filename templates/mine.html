@@ -38,6 +38,13 @@
     <span class="tag">{{ stats.papers }} 份试卷</span>
     <span class="go"><svg class="ico"><use href="#i-next"/></svg></span>
   </a>
+  {% if not profile.is_manager %}
+    <a class="menu-row" href="{% url 'notebook:join_class' %}">
+      <svg class="ico"><use href="#i-class"/></svg>加入班级
+      {% if my_class_count %}<span class="tag">已加入 {{ my_class_count }} 个</span>{% endif %}
+      <span class="go"><svg class="ico"><use href="#i-next"/></svg></span>
+    </a>
+  {% endif %}
   <a class="menu-row" href="{% url 'notebook:about' %}">
     <svg class="ico"><use href="#i-info"/></svg>关于系统
     <span class="go"><svg class="ico"><use href="#i-next"/></svg></span>

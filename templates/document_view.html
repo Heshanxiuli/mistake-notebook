@@ -44,13 +44,18 @@
 </p>
 
 <!-- 转发 -->
-<div class="dialog" id="dlg-share" hidden>
+{{ class_contacts|json_script:"class-contacts-data" }}
+<div class="dialog" id="dlg-share" hidden data-share-url="{% url 'notebook:document_share_class' doc.pk %}">
+  {% csrf_token %}
   <div class="dialog-card">
     <h3 class="dialog-title">转发到</h3>
     <p class="dialog-label">选择软件</p>
     <div class="chip-row" data-share-apps>
       <button class="chip is-on" type="button" data-app="微信">微信</button>
       <button class="chip" type="button" data-app="QQ">QQ</button>
+      {% if is_manager %}
+        <button class="chip" type="button" data-app="班级">班级</button>
+      {% endif %}
     </div>
 
     <p class="dialog-label">选择联系人</p>

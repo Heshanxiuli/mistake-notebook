@@ -392,12 +392,13 @@ class Folder(models.Model):
     name = models.CharField("文件夹名称", max_length=30)
     is_default = models.BooleanField("默认文件夹", default=False)
     is_paper = models.BooleanField("试题卷文件夹", default=False)
+    is_shared = models.BooleanField("教师分享文件夹", default=False)
     created_at = models.DateTimeField("创建时间", auto_now_add=True)
 
     class Meta:
         verbose_name = "文档文件夹"
         verbose_name_plural = "文档文件夹"
-        ordering = ["-is_default", "-is_paper", "id"]
+        ordering = ["-is_default", "-is_paper", "-is_shared", "id"]
         constraints = [
             models.UniqueConstraint(fields=["owner", "name"], name="uniq_folder_per_user")
         ]
@@ -442,6 +443,14 @@ class Document(models.Model):
     fmt = models.CharField("格式", max_length=8, choices=FORMAT_CHOICES, default="word")
     file = models.FileField("文件", upload_to="documents/%Y/%m/")
     size_bytes = models.PositiveIntegerField("文件大小", default=0)
+    share_source = models.ForeignKey(
+        "ClassShare",
+        verbose_name="来源班级转发",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="delivered_documents",
+    )
     created_at = models.DateTimeField("导出时间", auto_now_add=True)
 
     class Meta:
@@ -553,3 +562,90 @@ class Profile(models.Model):
     def is_manager(self):
         """超级管理员或角色为 admin 的用户进入管理端。"""
         return self.role == "admin" or self.user.is_superuser
+
+
+class Classroom(models.Model):
+    """教师（管理员）创建的班级：一个班级对应一个科目，学生凭邀请码加入。"""
+
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        verbose_name="创建教师",
+        on_delete=models.CASCADE,
+        related_name="owned_classrooms",
+    )
+    subject_name = models.CharField("学科名字", max_length=20)
+    school = models.CharField("所属学校", max_length=60)
+    name = models.CharField("班级名字", max_length=60)
+    teacher_name = models.CharField("教师名字", max_length=30)
+    invite_code = models.CharField("邀请码", max_length=8, unique=True)
+    created_at = models.DateTimeField("创建时间", auto_now_add=True)
+
+    class Meta:
+        verbose_name = "班级"
+        verbose_name_plural = "班级"
+        ordering = ["-created_at", "-id"]
+
+    def __str__(self):
+        return f"{self.name} · {self.subject_name}"
+
+
+class ClassMember(models.Model):
+    """学生加入班级的记录：一个学生可以加入多个班级。"""
+
+    classroom = models.ForeignKey(
+        Classroom,
+        verbose_name="班级",
+        on_delete=models.CASCADE,
+        related_name="members",
+    )
+    student = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        verbose_name="学生",
+        on_delete=models.CASCADE,
+        related_name="class_memberships",
+    )
+    joined_at = models.DateTimeField("加入时间", auto_now_add=True)
+
+    class Meta:
+        verbose_name = "班级成员"
+        verbose_name_plural = "班级成员"
+        ordering = ["joined_at", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["classroom", "student"], name="uniq_class_member"
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.classroom.name} · {self.student.username}"
+
+
+class ClassShare(models.Model):
+    """教师把一份文档转发到自己的班级；班级成员每人都收到一份副本。"""
+
+    classroom = models.ForeignKey(
+        Classroom,
+        verbose_name="班级",
+        on_delete=models.CASCADE,
+        related_name="shares",
+    )
+    document = models.ForeignKey(
+        Document,
+        verbose_name="原文档",
+        on_delete=models.CASCADE,
+        related_name="class_shares",
+    )
+    created_at = models.DateTimeField("转发时间", auto_now_add=True)
+
+    class Meta:
+        verbose_name = "班级转发"
+        verbose_name_plural = "班级转发"
+        ordering = ["-created_at", "-id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["classroom", "document"], name="uniq_class_share"
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.classroom.name} ← {self.document.title}"

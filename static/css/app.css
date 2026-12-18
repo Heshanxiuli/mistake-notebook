@@ -2567,3 +2567,88 @@ details[open] > summary .mg-caret { transform: rotate(180deg); }
 .mg-initial { background: linear-gradient(150deg, #c9b8ff, #8b5cf6); color: #fff; font-weight: 800; font-size: 16px; }
 .mg-subject-tree { gap: 8px; }
 .mg-usage-page { margin-top: 0; }
+
+/* 转发弹层：班级联系人两行信息 */
+.contact-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.contact-name { font-size: 13px; line-height: 1.35; word-break: break-word; }
+.contact-sub { font-size: 10.5px; font-weight: 500; color: var(--muted); line-height: 1.45; }
+.contact-row.is-on .contact-sub { color: var(--brand-700); opacity: .78; }
+
+/* 教师分享文件：学生端只读行 */
+.doc-row.doc-shared { display: block; padding: 0; border-radius: 14px; }
+.doc-row.doc-shared .row-inner {
+  display: flex; align-items: center; gap: 10px;
+  padding: 10px 2px; min-width: 0;
+}
+.doc-row.doc-shared .row-text { flex: 1 1 auto; min-width: 0; }
+.doc-row.doc-shared .row-go { flex: 0 0 auto; }
+
+/* 创建班级：管理后台班级列表 + 右下角浮动加号 */
+.cls-list { display: grid; gap: 12px; margin-top: 12px; }
+.cls-card {
+  border: 1px solid #efe8fc; border-radius: 18px; padding: 14px;
+  background: #fff; box-shadow: 0 6px 20px rgba(124, 58, 237, .05);
+}
+.cls-top { display: flex; align-items: flex-start; gap: 11px; }
+.cls-main { flex: 1 1 auto; min-width: 0; }
+.cls-name { font-size: 15px; font-weight: 800; color: var(--ink); line-height: 1.4; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; word-break: break-word; }
+.cls-meta { margin: 4px 0 0; font-size: 11.5px; color: var(--muted); line-height: 1.55; word-break: break-word; }
+.cls-members {
+  flex: 0 0 auto; font-size: 11px; font-weight: 700; color: var(--brand-700);
+  background: var(--brand-100); border-radius: 999px; padding: 4px 9px; white-space: nowrap;
+}
+.cls-invite {
+  display: flex; align-items: center; gap: 10px; margin-top: 12px;
+  padding: 10px 12px; border-radius: 13px;
+  background: linear-gradient(120deg, #faf6ff, #f4edff);
+  border: 1px dashed #d9c6ff;
+}
+.cls-invite-label { font-size: 11px; font-weight: 600; color: #8b7aa8; flex: 0 0 auto; }
+.cls-code {
+  flex: 1 1 auto; min-width: 0; font-size: 20px; font-weight: 800; letter-spacing: 3px;
+  color: var(--brand-700); font-variant-numeric: tabular-nums; line-height: 1.2;
+}
+.cls-copy { flex: 0 0 auto; padding: 6px 12px; font-size: 11.5px; }
+.cls-foot { margin: 10px 0 0; font-size: 11px; color: var(--muted); line-height: 1.65; word-break: break-word; }
+.cls-empty {
+  margin-top: 16px; padding: 30px 20px; text-align: center;
+  border-radius: 18px; border: 1px dashed #dccbff; background: #fbf8ff;
+}
+.cls-empty-title { margin: 0 0 6px; font-size: 14px; font-weight: 700; color: var(--ink-2); }
+.cls-empty-sub { margin: 0; font-size: 11.5px; color: var(--muted); line-height: 1.7; }
+
+.fab-add {
+  position: fixed;
+  right: max(20px, calc(50vw - 215px + 20px));
+  bottom: calc(28px + env(safe-area-inset-bottom, 0px));
+  width: 54px; height: 54px; border-radius: 50%;
+  display: grid; place-items: center;
+  background: linear-gradient(150deg, #b9a3ff, #8b5cf6);
+  color: #fff; text-decoration: none; z-index: 40;
+  box-shadow: 0 12px 26px rgba(124, 58, 237, .38), 0 2px 6px rgba(124, 58, 237, .22);
+  transition: transform .15s ease, box-shadow .15s ease;
+}
+.fab-add:active { transform: scale(.95); }
+.fab-add .ico { width: 26px; height: 26px; stroke-width: 2.4; }
+
+/* 创建班级表单 */
+.cls-form {
+  margin-top: 14px; padding: 16px;
+  border-radius: 18px; border: 1px solid #efe8fc; background: #fff;
+  box-shadow: 0 6px 20px rgba(124, 58, 237, .05);
+}
+.cls-form .field { margin-bottom: 13px; }
+.cls-form .field > label { font-size: 12px; margin-bottom: 6px; }
+.cls-form .input { padding: 11px 12px; font-size: 13.5px; border-radius: 12px; }
+.cls-form .btn { margin-top: 4px; padding: 12px 16px; font-size: 14px; }
+
+/* 学生端：加入班级 */
+.class-join-form { display: flex; gap: 8px; align-items: stretch; }
+.class-join-form .cls-code-input {
+  flex: 1 1 auto; min-width: 0; text-transform: uppercase; letter-spacing: 1.5px;
+  font-weight: 700; font-size: 15px; padding: 11px 12px;
+}
+.class-join-form .btn { flex: 0 0 auto; padding: 0 16px; font-size: 13px; }
+.cls-join-rows { grid-template-columns: minmax(0, 1fr); }
+.cls-join-row { text-decoration: none; color: inherit; min-width: 0; overflow: hidden; }
+.cls-join-row .row-text { min-width: 0; }

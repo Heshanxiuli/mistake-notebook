@@ -21,6 +21,9 @@ from django.utils import timezone
 
 from .models import (
     Chapter,
+    ClassMember,
+    Classroom,
+    ClassShare,
     DocTrace,
     Document,
     Folder,
@@ -3168,3 +3171,392 @@ class ManageDashboardTests(BaseSetUp):
         self.assertEqual(by_text["拍照图片题（未识别文字）"]["count"], 2)
         self.assertEqual(by_text["拍照图片题（未识别文字）"]["subject_label"], "数学")
         self.assertIn("Read the sentence", by_text)
+
+
+class ClassroomTests(BaseSetUp):
+    """创建班级：管理后台建班 + 邀请码 + 学生加入 + 转发错题文件到班级 + 教师分享文件夹。"""
+
+    @classmethod
+    def setUpClass(cls):
+        cls._cls_media = tempfile.mkdtemp()
+        cls._cls_override = override_settings(MEDIA_ROOT=cls._cls_media)
+        cls._cls_override.enable()
+        super().setUpClass()
+
+    @classmethod
+    def tearDownClass(cls):
+        super().tearDownClass()
+        cls._cls_override.disable()
+        shutil.rmtree(cls._cls_media, ignore_errors=True)
+
+    def make_class(self, **kwargs):
+        data = {
+            "owner": self.admin,
+            "subject_name": "数学",
+            "school": "重庆三峡科技大学",
+            "name": "六年级 3 班",
+            "teacher_name": "何老师",
+            "invite_code": "ABC234",
+        }
+        data.update(kwargs)
+        return Classroom.objects.create(**data)
+
+    def make_doc(self, owner=None, title="期末错题精选.txt", body=b"hello-share"):
+        owner = owner or self.admin
+        from .views import default_folder
+
+        return Document.objects.create(
+            owner=owner,
+            folder=default_folder(owner),
+            title=title,
+            fmt="txt",
+            size_bytes=len(body),
+            file=SimpleUploadedFile("share.txt", body),
+        )
+
+    def share(self, classroom, doc):
+        return self.client.post(
+            reverse("notebook:document_share_class", args=[doc.pk]),
+            {"classroom": classroom.pk},
+        )
+
+    # ------------------------------------------------ 管理后台：创建班级
+    def test_manage_home_adds_classes_entry_and_fab_page(self):
+        self.login(self.admin)
+        home = self.client.get(reverse("notebook:manage")).content.decode()
+        keys = ["users", "library", "records", "papers", "usage", "classes"]
+        positions = [home.index(f'data-entry="{k}"') for k in keys]
+        self.assertEqual(positions, sorted(positions))
+        self.assertIn("创建班级", home)
+        self.assertIn(f'href="{reverse("notebook:manage_classes")}"', home)
+
+        page = self.client.get(reverse("notebook:manage_classes")).content.decode()
+        self.assertIn(f'href="{reverse("notebook:manage_class_create")}"', page)
+        self.assertIn('class="fab-add"', page)
+        self.assertIn("还没有创建班级", page)
+        self.assertNotIn('class="tabbar"', page)
+
+        form = self.client.get(reverse("notebook:manage_class_create")).content.decode()
+        for field in ["subject_name", "school", "name", "teacher_name"]:
+            self.assertIn(f'name="{field}"', form)
+        for label in ["学科名字", "所属学校", "班级名字", "教师名字"]:
+            self.assertIn(label, form)
+        self.assertNotIn('class="tabbar"', form)
+
+    def test_create_class_validates_and_shows_invite_code(self):
+        self.login(self.admin)
+        bad = self.client.post(reverse("notebook:manage_class_create"), {"name": "只填了班级"})
+        self.assertEqual(bad.status_code, 200)
+        self.assertContains(bad, "都要填上")
+        self.assertEqual(Classroom.objects.count(), 0)
+
+        resp = self.client.post(
+            reverse("notebook:manage_class_create"),
+            {
+                "subject_name": "数学",
+                "school": "重庆三峡科技大学",
+                "name": "六年级 3 班",
+                "teacher_name": "何老师",
+            },
+            follow=True,
+        )
+        self.assertRedirects(resp, reverse("notebook:manage_classes"))
+        classroom = Classroom.objects.get()
+        self.assertEqual(classroom.owner, self.admin)
+        self.assertEqual(len(classroom.invite_code), 6)
+        self.assertTrue(classroom.invite_code.isupper())
+        self.assertContains(resp, "六年级 3 班")
+        self.assertContains(resp, "何老师")
+        self.assertContains(resp, classroom.invite_code)
+        self.assertContains(resp, f'data-copy-code="{classroom.invite_code}"')
+
+        # 第二个班自动拿到不同邀请码
+        self.client.post(
+            reverse("notebook:manage_class_create"),
+            {"subject_name": "英语", "school": "重庆三峡科技大学", "name": "六年级 4 班", "teacher_name": "李老师"},
+        )
+        codes = list(Classroom.objects.values_list("invite_code", flat=True))
+        self.assertEqual(len(codes), 2)
+        self.assertEqual(len(set(codes)), 2)
+
+    def test_only_manager_can_open_class_pages(self):
+        self.login(self.user)
+        for name in ["manage_classes", "manage_class_create"]:
+            resp = self.client.get(reverse(f"notebook:{name}"))
+            self.assertEqual(resp.status_code, 302)
+            self.assertEqual(resp["Location"], reverse("notebook:home"))
+
+    # ------------------------------------------------ 学生端：加入班级
+    def test_mine_shows_join_class_only_for_student(self):
+        self.login(self.user)
+        page = self.client.get(reverse("notebook:mine")).content.decode()
+        self.assertIn("加入班级", page)
+        self.assertIn(f'href="{reverse("notebook:join_class")}"', page)
+
+        self.login(self.admin)
+        admin_page = self.client.get(reverse("notebook:mine")).content.decode()
+        self.assertIn(f'href="{reverse("notebook:manage")}"', admin_page)
+        self.assertNotIn(f'href="{reverse("notebook:join_class")}"', admin_page)
+
+    def test_join_class_with_invite_code(self):
+        classroom = self.make_class()
+        self.login(self.user)
+        page = self.client.get(reverse("notebook:join_class")).content.decode()
+        self.assertIn("输入邀请码", page)
+        self.assertIn("我加入的班级", page)
+
+        bad = self.client.post(reverse("notebook:join_class"), {"code": "ZZZZ99"}, follow=True)
+        self.assertContains(bad, "邀请码不对")
+        self.assertEqual(ClassMember.objects.count(), 0)
+
+        ok = self.client.post(reverse("notebook:join_class"), {"code": " abc234 "}, follow=True)
+        self.assertContains(ok, "已加入「六年级 3 班」")
+        self.assertContains(ok, classroom.name)
+        member = ClassMember.objects.get()
+        self.assertEqual(member.student, self.user)
+        self.assertEqual(member.classroom, classroom)
+
+        mine = self.client.get(reverse("notebook:mine")).content.decode()
+        self.assertIn("已加入 1 个", mine)
+
+        again = self.client.post(reverse("notebook:join_class"), {"code": classroom.invite_code}, follow=True)
+        self.assertContains(again, "你已经加入了")
+        self.assertEqual(ClassMember.objects.count(), 1)
+
+    # ------------------------------------------------ 转发错题文件到班级
+    def test_admin_doc_view_shows_class_share_channel(self):
+        classroom = self.make_class()
+        doc = self.make_doc()
+        self.login(self.admin)
+        html = self.client.get(reverse("notebook:document_view", args=[doc.pk])).content.decode()
+        self.assertIn('data-app="班级"', html)
+        self.assertIn(f'data-share-url="{reverse("notebook:document_share_class", args=[doc.pk])}"', html)
+        self.assertIn("class-contacts-data", html)
+        contacts = self.client.get(reverse("notebook:document_view", args=[doc.pk])).context[
+            "class_contacts"
+        ]
+        self.assertEqual(contacts[0]["label"], "六年级 3 班 · 数学")
+        self.assertIn("0 位学生", contacts[0]["sub"])
+
+        # 学生端文档详情不显示「班级」通道
+        student_doc = self.make_doc(owner=self.user, title="我的文档.txt", body=b"mine")
+        self.login(self.user)
+        student_html = self.client.get(
+            reverse("notebook:document_view", args=[student_doc.pk])
+        ).content.decode()
+        self.assertNotIn('data-app="班级"', student_html)
+
+    def test_share_to_class_delivers_copy_into_teacher_shared_folder(self):
+        classroom = self.make_class()
+        ClassMember.objects.create(classroom=classroom, student=self.user)
+        doc = self.make_doc(title="期末错题精选.txt", body=b"hello-share")
+
+        self.login(self.admin)
+        resp = self.share(classroom, doc)
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertTrue(data["ok"])
+        self.assertEqual(data["delivered"], 1)
+        self.assertIn("1 位学生收到了", data["message"])
+
+        share = ClassShare.objects.get()
+        self.assertEqual((share.classroom, share.document), (classroom, doc))
+        self.assertEqual(doc.class_shares.count(), 1)
+
+        copy = Document.objects.get(owner=self.user, share_source=share)
+        self.assertEqual(copy.title, "期末错题精选.txt")
+        self.assertEqual(copy.fmt, "txt")
+        self.assertEqual(copy.folder.name, "教师分享文件")
+        self.assertTrue(copy.folder.is_shared)
+        self.assertEqual(copy.size_bytes, len(b"hello-share"))
+        with copy.file.open("rb") as fh:
+            self.assertEqual(fh.read(), b"hello-share")
+        # 原文档不受影响
+        with doc.file.open("rb") as fh:
+            self.assertEqual(fh.read(), b"hello-share")
+
+        # 学生端文档页出现「教师分享文件」，排在默认 / 试题卷之后
+        self.login(self.user)
+        docs_html = self.client.get(reverse("notebook:documents")).content.decode()
+        self.assertIn("教师分享文件", docs_html)
+        self.assertIn("1 个文档", docs_html)
+        self.assertIn("教师分享", docs_html)
+        self.assertLess(docs_html.index("默认文件夹"), docs_html.index("教师分享文件"))
+        self.assertLess(docs_html.index("试题卷文件夹"), docs_html.index("教师分享文件"))
+        self.assertNotIn(
+            f'action="{reverse("notebook:folder_delete", args=[copy.folder.pk])}"', docs_html
+        )
+
+        # 文件夹详情：能看到文件、可点开，但没有删除 / 改名入口
+        detail = self.client.get(
+            reverse("notebook:folder_detail", args=[copy.folder.pk])
+        ).content.decode()
+        self.assertIn("期末错题精选.txt", detail)
+        self.assertIn(f'href="{reverse("notebook:document_view", args=[copy.pk])}"', detail)
+        self.assertIn("不能删除或改名", detail)
+        self.assertNotIn("folder-batch-toggle", detail)
+        self.assertNotIn(f'action="{reverse("notebook:document_delete", args=[copy.pk])}"', detail)
+        self.assertNotIn(f'data-rename-url="{reverse("notebook:document_rename", args=[copy.pk])}"', detail)
+
+    def test_forward_before_any_student_joins_then_join_receives(self):
+        classroom = self.make_class()
+        doc = self.make_doc(title="提前转发的卷子.txt")
+
+        self.login(self.admin)
+        data = self.share(classroom, doc).json()
+        self.assertTrue(data["ok"])
+        self.assertEqual(data["delivered"], 0)
+        self.assertIn("还没有学生", data["message"])
+        self.assertTrue(ClassShare.objects.filter(classroom=classroom, document=doc).exists())
+        self.assertEqual(Document.objects.filter(owner=self.user).count(), 0)
+
+        self.login(self.user)
+        joined = self.client.post(
+            reverse("notebook:join_class"), {"code": classroom.invite_code}, follow=True
+        )
+        self.assertContains(joined, "已加入「六年级 3 班」")
+        self.assertContains(joined, "教师分享文件")
+        copy = Document.objects.get(owner=self.user)
+        self.assertEqual(copy.share_source.classroom, classroom)
+        self.assertTrue(copy.folder.is_shared)
+
+    def test_duplicate_forward_does_not_create_duplicate_copies(self):
+        classroom = self.make_class()
+        ClassMember.objects.create(classroom=classroom, student=self.user)
+        doc = self.make_doc()
+        self.login(self.admin)
+        self.assertEqual(self.share(classroom, doc).json()["delivered"], 1)
+        second = self.share(classroom, doc).json()
+        self.assertTrue(second["ok"])
+        self.assertEqual(second["delivered"], 0)
+        self.assertIn("都已经收到过", second["message"])
+        self.assertEqual(ClassShare.objects.count(), 1)
+        self.assertEqual(Document.objects.filter(owner=self.user, folder__is_shared=True).count(), 1)
+
+    def test_share_permissions_for_other_classes_and_students(self):
+        other_admin = User.objects.create_user(username="other", password="pass12345678")
+        other_admin.profile.role = "admin"
+        other_admin.profile.save()
+        other_class = self.make_class(owner=other_admin, invite_code="XYZ789")
+        doc = self.make_doc()
+        self.login(self.admin)
+        resp = self.share(other_class, doc)
+        self.assertEqual(resp.status_code, 400)
+        self.assertFalse(resp.json()["ok"])
+        self.assertEqual(ClassShare.objects.count(), 0)
+
+        self.login(self.user)
+        resp = self.share(other_class, doc)
+        self.assertEqual(resp.status_code, 403)
+        self.assertFalse(resp.json()["ok"])
+
+    # ------------------------------------------------ 教师分享文件夹不能删
+    def test_shared_folder_hidden_until_teacher_sends_file(self):
+        classroom = self.make_class()
+        self.login(self.user)
+        before = self.client.get(reverse("notebook:documents")).content.decode()
+        self.assertNotIn("教师分享文件", before)
+        self.assertFalse(Folder.objects.filter(owner=self.user, is_shared=True).exists())
+
+        # 加入班级但老师还没发文件：仍不显示
+        self.client.post(reverse("notebook:join_class"), {"code": classroom.invite_code})
+        joined = self.client.get(reverse("notebook:documents")).content.decode()
+        self.assertNotIn("教师分享文件", joined)
+        self.assertFalse(Folder.objects.filter(owner=self.user, is_shared=True).exists())
+
+        # 老师转发后才出现
+        doc = self.make_doc()
+        self.login(self.admin)
+        self.share(classroom, doc)
+        self.login(self.user)
+        after = self.client.get(reverse("notebook:documents")).content.decode()
+        self.assertIn("教师分享文件", after)
+        self.assertTrue(Folder.objects.filter(owner=self.user, is_shared=True).exists())
+
+    def test_shared_folder_and_files_cannot_be_deleted_or_renamed(self):
+        classroom = self.make_class()
+        ClassMember.objects.create(classroom=classroom, student=self.user)
+        doc = self.make_doc(title="老师发的卷子.txt")
+        self.login(self.admin)
+        self.share(classroom, doc)
+
+        self.login(self.user)
+        copy = Document.objects.get(owner=self.user, share_source__isnull=False)
+        folder = copy.folder
+
+        # 删文件夹被拦住
+        resp = self.client.post(
+            reverse("notebook:folder_delete", args=[folder.pk]), follow=True
+        )
+        self.assertRedirects(resp, reverse("notebook:documents"))
+        self.assertContains(resp, "不能删除")
+        self.assertTrue(Folder.objects.filter(pk=folder.pk).exists())
+
+        # 清空文件夹被拦住
+        resp = self.client.post(
+            reverse("notebook:folder_clear", args=[folder.pk]), follow=True
+        )
+        self.assertRedirects(resp, reverse("notebook:folder_detail", args=[folder.pk]))
+        self.assertContains(resp, "不能删除")
+        self.assertTrue(Document.objects.filter(pk=copy.pk).exists())
+
+        # 改文件夹名被拦住
+        resp = self.client.post(
+            reverse("notebook:folder_rename", args=[folder.pk]), {"name": "改成别的"}
+        )
+        self.assertEqual(resp.status_code, 400)
+        self.assertFalse(resp.json()["ok"])
+        folder.refresh_from_db()
+        self.assertEqual(folder.name, "教师分享文件")
+
+        # 删除 / 改名里面单个文件也被拦住
+        resp = self.client.post(
+            reverse("notebook:document_delete", args=[copy.pk]), follow=True
+        )
+        self.assertRedirects(resp, reverse("notebook:folder_detail", args=[folder.pk]))
+        self.assertContains(resp, "老师分享的文件不能删除")
+        self.assertTrue(Document.objects.filter(pk=copy.pk).exists())
+
+        resp = self.client.post(
+            reverse("notebook:document_rename", args=[copy.pk]), {"name": "偷改名字"}
+        )
+        self.assertEqual(resp.status_code, 400)
+        self.assertFalse(resp.json()["ok"])
+        copy.refresh_from_db()
+        self.assertEqual(copy.title, "老师发的卷子.txt")
+
+    def test_shared_folder_docs_visible_when_student_grade_changes(self):
+        classroom = self.make_class()
+        ClassMember.objects.create(classroom=classroom, student=self.user)
+        doc = self.make_doc(title="跨年级也能看的卷子.txt")
+        self.login(self.admin)
+        self.share(classroom, doc)
+
+        self.login(self.user)
+        copy = Document.objects.get(owner=self.user, share_source__isnull=False)
+        # 学生把当前年级切成别的，老师分享的文件夹和文件仍然在
+        profile = self.user.profile
+        profile.grade = "初一上学期"
+        profile.save()
+        docs_html = self.client.get(reverse("notebook:documents")).content.decode()
+        self.assertIn("教师分享文件", docs_html)
+        detail = self.client.get(
+            reverse("notebook:folder_detail", args=[copy.folder.pk])
+        ).content.decode()
+        self.assertIn("跨年级也能看的卷子.txt", detail)
+
+    def test_teacher_shared_copies_not_counted_as_student_exports(self):
+        classroom = self.make_class()
+        ClassMember.objects.create(classroom=classroom, student=self.user)
+        doc = self.make_doc()
+        self.login(self.admin)
+        self.share(classroom, doc)
+        # 管理端「导出文件」只算用户自己导出的，不算老师转发的副本
+        self.login(self.admin)
+        html = self.client.get(reverse("notebook:manage_papers")).content.decode()
+        self.assertIn(reverse("notebook:manage_paper_user", args=[self.user.pk]), html)
+        self.assertEqual(Document.objects.filter(owner=self.user, share_source__isnull=False).count(), 1)
+        # 使用详情里的导出数不计入分享副本
+        usage = self.client.get(reverse("notebook:manage_usage")).context["usage"]
+        stu_row = next(u for u in usage["user_usage"] if u["username"] == "stu")
+        self.assertEqual(stu_row["exports"], 0)

@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}加入班级 · 错题整理{% endblock %}
+
+{% block header %}
+<header class="appbar">
+  <a class="appbar-action" href="{% url 'notebook:mine' %}" aria-label="返回">
+    <svg class="ico"><use href="#i-back"/></svg>
+  </a>
+  <h2 class="appbar-title">加入班级</h2>
+  <span class="appbar-action"></span>
+</header>
+{% endblock %}
+
+{% block content %}
+<section class="panel">
+  <p class="panel-title"><span class="dot-p"></span>输入邀请码</p>
+  <p class="small muted" style="margin:-4px 0 12px; line-height:1.65;">老师创建班级后会拿到一个 6 位邀请码，发给你后填在这里，就能进班收到老师分享的文件。</p>
+  <form class="class-join-form" method="post" action="{% url 'notebook:join_class' %}">
+    {% csrf_token %}
+    <input class="input cls-code-input" type="text" name="code" maxlength="8" placeholder="填入 6 位邀请码"
+           autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="邀请码">
+    <button class="btn btn-primary" type="submit">加入班级</button>
+  </form>
+</section>
+
+<p class="panel-title" style="margin:18px 4px 10px;"><span class="dot-p"></span>我加入的班级</p>
+{% if classrooms %}
+<div class="rows cls-join-rows">
+  {% for c in classrooms %}
+    <a class="row-card cls-join-row" href="{% url 'notebook:documents' %}">
+      <span class="row-icon mg-initial">{{ c.name|slice:":1" }}</span>
+      <span class="row-text">
+        <span class="row-name">{{ c.name }} <span class="tag tag-soft">{{ c.subject_name }}</span></span>
+        <span class="row-sub">{{ c.school }} · {{ c.teacher_name }} · {{ c.member_count }} 位同学 · 老师分享 {{ c.shared_count }} 个文件</span>
+      </span>
+      <span class="row-go"><svg class="ico"><use href="#i-next"/></svg></span>
+    </a>
+  {% endfor %}
+</div>
+{% else %}
+<p class="small muted" style="margin:4px 4px 0;">还没有加入班级，输入老师给的邀请码试一下吧。</p>
+{% endif %}
+{% endblock %}

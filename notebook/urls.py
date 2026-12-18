@@ -90,6 +90,11 @@ urlpatterns = [
     path("documents/<int:pk>/save/", views.document_save, name="document_save"),
     path("documents/<int:pk>/delete/", views.document_delete, name="document_delete"),
     path("documents/<int:pk>/rename/", views.document_rename, name="document_rename"),
+    path(
+        "documents/<int:pk>/share-class/",
+        views.document_share_class,
+        name="document_share_class",
+    ),
     path("papers/create/", views.paper_create, name="paper_create"),
     path("papers/<int:pk>/print/", views.paper_print, name="paper_print"),
     path("papers/<int:pk>/download/", views.paper_download, name="paper_download"),
@@ -112,6 +117,7 @@ urlpatterns = [
     path("mine/", views.mine, name="mine"),
     path("mine/edit/", views.profile_edit, name="profile_edit"),
     path("mine/traces/", views.doc_traces, name="doc_traces"),
+    path("classes/join/", views.join_class, name="join_class"),
     path("about/", views.about, name="about"),
     path("about/changelog/", views.changelog, name="changelog"),
     path("contact/", views.contact, name="contact"),
@@ -127,6 +133,8 @@ urlpatterns = [
     path("manage/papers/", views.manage_papers, name="manage_papers"),
     path("manage/papers/<int:pk>/", views.manage_paper_user, name="manage_paper_user"),
     path("manage/usage/", views.manage_usage, name="manage_usage"),
+    path("manage/classes/", views.manage_classes, name="manage_classes"),
+    path("manage/classes/new/", views.manage_class_create, name="manage_class_create"),
     path("manage/subjects/save/", views.manage_subject_save, name="manage_subject_save"),
     path(
         "manage/subjects/<int:pk>/delete/",

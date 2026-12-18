@@ -1,0 +1,46 @@
+{% extends "manage/base_manage.html" %}
+{% block title %}创建班级 · 管理后台{% endblock %}
+{% block page_title %}创建班级{% endblock %}
+
+{% block content %}
+<p class="mg-hint mg-lead">一个班级对应一个科目。创建后把邀请码发给学生，学生在「我的 → 加入班级」里填上就能进班；之后在文档详情点「转发 → 班级」就能把错题文件发给全班。</p>
+
+{% if classrooms %}
+<div class="cls-list">
+  {% for c in classrooms %}
+    <section class="cls-card">
+      <div class="cls-top">
+        <span class="row-icon mg-initial">{{ c.name|slice:":1" }}</span>
+        <div class="cls-main">
+          <div class="cls-name">{{ c.name }} <span class="tag tag-soft">{{ c.subject_name }}</span></div>
+          <p class="cls-meta">{{ c.school }} · {{ c.teacher_name }}</p>
+        </div>
+        <span class="cls-members">{{ c.member_count }} 人</span>
+      </div>
+      <div class="cls-invite">
+        <span class="cls-invite-label">邀请码</span>
+        <b class="cls-code">{{ c.invite_code }}</b>
+        <button type="button" class="btn btn-sm btn-ghost cls-copy" data-copy-code="{{ c.invite_code }}">复制</button>
+      </div>
+      <p class="cls-foot">
+        {% if c.member_names %}
+          已加入：{{ c.member_names|join:"、" }}{% if c.member_count > c.member_names|length %} 等 {{ c.member_count }} 人{% endif %}
+        {% else %}
+          还没有学生加入，把邀请码发给学生吧
+        {% endif %}
+        · 已转发 {{ c.shared_count }} 个文件
+      </p>
+    </section>
+  {% endfor %}
+</div>
+{% else %}
+<div class="cls-empty">
+  <p class="cls-empty-title">还没有创建班级</p>
+  <p class="cls-empty-sub">点右下角的「＋」，填好学科名字、所属学校、班级名字和教师名字，就能创建一个班级并拿到邀请码。</p>
+</div>
+{% endif %}
+
+<a class="fab-add" href="{% url 'notebook:manage_class_create' %}" aria-label="创建班级" title="创建班级">
+  <svg class="ico"><use href="#i-plus"/></svg>
+</a>
+{% endblock %}

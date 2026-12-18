@@ -17,14 +17,16 @@
   <div class="section-head" style="margin:2px 0 14px;">
     <span class="label-pill">{% if folder.is_paper %}{{ paper_total }} 份试卷{% else %}{{ doc_count }} 个文档{% endif %}</span>
     <span class="section-more">
-      {% if folder.is_paper %}选题组卷生成的练习卷都收在这里{% elif folder.is_default %}导出没选文件夹的都会自动放这里{% else %}导出的文档都在这个文件夹{% endif %}
+      {% if folder.is_paper %}选题组卷生成的练习卷都收在这里{% elif folder.is_shared %}老师转发到班级的资料，只能查看和下载{% elif folder.is_default %}导出没选文件夹的都会自动放这里{% else %}导出的文档都在这个文件夹{% endif %}
     </span>
   </div>
 
   <div class="folder-tools">
-    <button type="button" class="folder-batch-btn" id="folder-batch-toggle" aria-label="批量删除" title="批量删除">
-      <svg class="ico"><use href="#i-trash"/></svg>
-    </button>
+    {% if not folder.is_shared %}
+      <button type="button" class="folder-batch-btn" id="folder-batch-toggle" aria-label="批量删除" title="批量删除">
+        <svg class="ico"><use href="#i-trash"/></svg>
+      </button>
+    {% endif %}
     <form class="trace-search" method="get">
       <input class="input" type="search" name="q" value="{{ q }}" placeholder="搜这个文件夹里的名字、科目">
       <button class="btn btn-primary" type="submit">搜索</button>
@@ -32,10 +34,12 @@
   </div>
 </div>
 
+{% if not folder.is_shared %}
 <form id="folder-clear-form" method="post" action="{% url 'notebook:folder_clear' folder.pk %}" hidden
       data-confirm="{% if folder.is_paper %}这个文件夹里的 {{ paper_total }} 份试卷会一起删掉，确定？{% else %}这个文件夹里的 {{ doc_count }} 个文档会一起删掉，文件也会删掉，确定？{% endif %}">
   {% csrf_token %}
 </form>
+{% endif %}
 
 {% if folder.is_paper %}
   <section class="folder-card">
@@ -104,6 +108,20 @@
         </div>
         <div class="doc-rows">
           {% for doc in group.items %}
+            {% if folder.is_shared %}
+              <div class="doc-row doc-shared">
+                <div class="row-inner">
+                  <span class="doc-fmt {{ doc.fmt }}">{{ doc.get_fmt_display }}</span>
+                  <span class="row-text">
+                    <span class="row-name-edit" title="老师分享的文件，不能删除和改名">{{ doc.title }}</span>
+                    <span class="meta">老师分享 · {{ doc.size_text }} · {{ doc.created_at|date:"m-d" }}</span>
+                  </span>
+                  <a class="row-go" href="{% url 'notebook:document_view' doc.pk %}" aria-label="打开文档">
+                    <svg class="ico"><use href="#i-next"/></svg>
+                  </a>
+                </div>
+              </div>
+            {% else %}
             <div class="doc-row doc-swipe{% if forloop.counter > 3 %} is-hidden-extra{% endif %}" data-swipe>
               <div class="swipe-inner row-inner">
                 <form class="row-batch-del" method="post" action="{% url 'notebook:document_delete' doc.pk %}"
@@ -128,6 +146,7 @@
                 <button type="submit">删除</button>
               </form>
             </div>
+            {% endif %}
           {% endfor %}
         </div>
         {% if group.items|length > 3 %}
@@ -140,13 +159,17 @@
       </section>
     {% empty %}
       <p class="small muted" style="padding:10px 4px;">
-        {% if q %}没搜到名字里带「{{ q }}」的文件{% else %}这个文件夹还没有导出的文档{% endif %}
+        {% if q %}没搜到名字里带「{{ q }}」的文件{% elif folder.is_shared %}老师还没有给你分享文件，等老师在文档里点「转发 → 班级」吧{% else %}这个文件夹还没有导出的文档{% endif %}
       </p>
     {% endfor %}
   </section>
 {% endif %}
 
+{% if folder.is_shared %}
+<p class="small muted" style="margin:14px 4px 0;">「教师分享文件」是老师发给班级的资料，不能删除或改名；点箭头可以查看和下载。</p>
+{% else %}
 <p class="small muted" style="margin:14px 4px 0;">双击名字可以改名；向左滑动可以删除；点箭头进入。</p>
+{% endif %}
 {% endblock %}
 
 {% block tabbar %}{% endblock %}

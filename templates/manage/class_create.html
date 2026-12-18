@@ -1,0 +1,33 @@
+{% extends "manage/base_manage.html" %}
+{% block title %}创建班级 · 管理后台{% endblock %}
+{% block page_title %}创建班级{% endblock %}
+{% block back_href %}{% url 'notebook:manage_classes' %}{% endblock %}
+
+{% block content %}
+<p class="mg-hint mg-lead">一个班级对应一个科目，四项都填好就会生成一个专属邀请码。</p>
+
+<form class="cls-form" method="post" action="{% url 'notebook:manage_class_create' %}">
+  {% csrf_token %}
+  <div class="field">
+    <label for="cls-subject">学科名字</label>
+    <input class="input" id="cls-subject" type="text" name="subject_name" maxlength="20"
+           value="{{ form.subject_name }}" placeholder="比如：数学" required autocomplete="off">
+  </div>
+  <div class="field">
+    <label for="cls-school">所属学校</label>
+    <input class="input" id="cls-school" type="text" name="school" maxlength="60"
+           value="{{ form.school }}" placeholder="比如：重庆三峡科技大学" required autocomplete="off">
+  </div>
+  <div class="field">
+    <label for="cls-name">班级名字</label>
+    <input class="input" id="cls-name" type="text" name="name" maxlength="60"
+           value="{{ form.name }}" placeholder="比如：六年级 3 班" required autocomplete="off">
+  </div>
+  <div class="field">
+    <label for="cls-teacher">教师名字</label>
+    <input class="input" id="cls-teacher" type="text" name="teacher_name" maxlength="30"
+           value="{{ form.teacher_name }}" placeholder="比如：何老师" required autocomplete="off">
+  </div>
+  <button class="btn btn-primary btn-block" type="submit">创建班级</button>
+</form>
+{% endblock %}

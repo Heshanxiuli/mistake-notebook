@@ -3,7 +3,18 @@
 from django.contrib import admin
 from django.utils.html import format_html
 
-from .models import Chapter, KnowledgeTag, Mistake, Paper, Profile, Section, Subject
+from .models import (
+    Chapter,
+    ClassMember,
+    Classroom,
+    ClassShare,
+    KnowledgeTag,
+    Mistake,
+    Paper,
+    Profile,
+    Section,
+    Subject,
+)
 
 
 @admin.register(Subject)
@@ -113,3 +124,22 @@ class ProfileAdmin(admin.ModelAdmin):
     @admin.display(description="昵称")
     def display_name(self, obj):
         return obj.display_name
+
+
+@admin.register(Classroom)
+class ClassroomAdmin(admin.ModelAdmin):
+    list_display = ("name", "subject_name", "school", "teacher_name", "invite_code", "owner", "created_at")
+    list_filter = ("subject_name",)
+    search_fields = ("name", "subject_name", "school", "teacher_name", "invite_code")
+
+
+@admin.register(ClassMember)
+class ClassMemberAdmin(admin.ModelAdmin):
+    list_display = ("classroom", "student", "joined_at")
+    search_fields = ("classroom__name", "student__username")
+
+
+@admin.register(ClassShare)
+class ClassShareAdmin(admin.ModelAdmin):
+    list_display = ("classroom", "document", "created_at")
+    search_fields = ("classroom__name", "document__title")

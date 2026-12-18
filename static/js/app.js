@@ -590,33 +590,63 @@
     });
   });
 
+  var CLASS_CONTACTS = [];
+  var classDataEl = document.getElementById("class-contacts-data");
+  if (classDataEl) {
+    try { CLASS_CONTACTS = JSON.parse(classDataEl.textContent) || []; } catch (e) { CLASS_CONTACTS = []; }
+  }
   var CONTACTS = {
-    "微信": ["张老师", "六年级 3 班 家长群", "同桌 小雨"],
-    "QQ": ["数学老师", "错题互助群", "同桌 小雨"]
+    "微信": [{ name: "张老师" }, { name: "六年级 3 班 家长群" }, { name: "同桌 小雨" }],
+    "QQ": [{ name: "数学老师" }, { name: "错题互助群" }, { name: "同桌 小雨" }],
+    "班级": CLASS_CONTACTS
   };
   var currentApp = "微信";
   var currentContact = "";
+  var currentClassId = "";
   var contactsBox = document.querySelector("[data-share-contacts]");
   var renderContacts = function () {
     if (!contactsBox) return;
     contactsBox.innerHTML = "";
     currentContact = "";
-    (CONTACTS[currentApp] || []).forEach(function (name) {
+    currentClassId = "";
+    var items = CONTACTS[currentApp] || [];
+    if (!items.length) {
+      var empty = document.createElement("p");
+      empty.className = "small muted";
+      empty.style.margin = "2px 0 4px";
+      empty.textContent = currentApp === "班级"
+        ? "还没有创建班级，先去管理后台「创建班级」建一个"
+        : "没有可选的联系人";
+      contactsBox.appendChild(empty);
+      return;
+    }
+    items.forEach(function (item) {
       var row = document.createElement("div");
       row.className = "contact-row";
       var avatar = document.createElement("span");
       avatar.className = "avatar";
-      avatar.textContent = name.slice(0, 1);
       var label = document.createElement("span");
-      label.textContent = name;
+      label.className = "contact-name";
+      label.textContent = item.name || item.label || "";
+      avatar.textContent = label.textContent.slice(0, 1);
       row.appendChild(avatar);
-      row.appendChild(label);
+      var info = document.createElement("span");
+      info.className = "contact-info";
+      info.appendChild(label);
+      if (item.sub) {
+        var sub = document.createElement("span");
+        sub.className = "contact-sub";
+        sub.textContent = item.sub;
+        info.appendChild(sub);
+      }
+      row.appendChild(info);
       row.addEventListener("click", function () {
         Array.prototype.forEach.call(contactsBox.children, function (c) {
           c.classList.remove("is-on");
         });
         row.classList.add("is-on");
-        currentContact = name;
+        currentContact = item.name || item.label || "";
+        currentClassId = item.id || "";
       });
       contactsBox.appendChild(row);
     });
@@ -633,11 +663,48 @@
     });
   });
 
+  var shareCsrf = function () {
+    var input = document.querySelector('input[name="csrfmiddlewaretoken"]');
+    if (input) return input.value;
+    var m = document.cookie.match(/(?:^|;\s*)csrftoken=([^;]+)/);
+    return m ? decodeURIComponent(m[1]) : "";
+  };
+
   var sendBtn = document.getElementById("send-share");
   if (sendBtn) {
     sendBtn.addEventListener("click", function () {
+      var dlg = document.getElementById("dlg-share");
+      if (currentApp === "班级") {
+        if (!currentClassId) { toast("先选一个班级"); return; }
+        var url = dlg ? dlg.getAttribute("data-share-url") : "";
+        if (!url) { toast("当前页面不能转发到班级"); return; }
+        var body = new FormData();
+        body.append("classroom", currentClassId);
+        body.append("csrfmiddlewaretoken", shareCsrf());
+        sendBtn.disabled = true;
+        fetch(url, {
+          method: "POST",
+          body: body,
+          credentials: "same-origin",
+          headers: { "X-CSRFToken": shareCsrf() }
+        }).then(function (r) {
+          return r.json();
+        }).then(function (data) {
+          sendBtn.disabled = false;
+          if (data && data.ok) {
+            if (dlg) dlg.hidden = true;
+            toast(data.message || "已转发到班级");
+          } else {
+            toast((data && data.error) || "转发失败，再试一次");
+          }
+        }).catch(function () {
+          sendBtn.disabled = false;
+          toast("转发失败，检查一下网络");
+        });
+        return;
+      }
       if (!currentContact) { toast("先选一个联系人"); return; }
-      document.getElementById("dlg-share").hidden = true;
+      if (dlg) dlg.hidden = true;
       toast("已通过" + currentApp + "发送给 " + currentContact + "（演示）");
     });
   }
@@ -656,6 +723,22 @@
       }
     });
   }
+
+  /* 班级卡片上的「复制」邀请码按钮 */
+  document.addEventListener("click", function (e) {
+    var btn = e.target.closest ? e.target.closest("[data-copy-code]") : null;
+    if (!btn) return;
+    var code = btn.getAttribute("data-copy-code") || "";
+    if (!code) return;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(code).then(
+        function () { toast("邀请码 " + code + " 已复制"); },
+        function () { window.prompt("复制邀请码", code); }
+      );
+    } else {
+      window.prompt("复制邀请码", code);
+    }
+  });
 })();
 
 /* ---------------------------------------------------------------- 通用删除确认 */
