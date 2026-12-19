@@ -1446,6 +1446,8 @@ details.menu-card[open] > summary .go .ico { transform: rotate(180deg); }
 .group-name {
   display: block; font-size: 12px; color: #8b7aa8; margin-bottom: 7px;
   cursor: grab; touch-action: none;
+  -webkit-user-select: none; user-select: none;
+  -webkit-touch-callout: none; -webkit-user-drag: none;
 }
 .num-chips { display: flex; flex-wrap: wrap; gap: 7px; min-height: 30px; }
 /* 空分组留一块虚线位，让人知道题号能拖进来 */
@@ -1461,6 +1463,13 @@ details.menu-card[open] > summary .go .ico { transform: rotate(180deg); }
   color: var(--brand-700); background: #f6f1ff;
   border: 1px solid #e7dbfb;
   cursor: grab; touch-action: none;
+  -webkit-user-select: none; user-select: none;
+  -webkit-touch-callout: none; -webkit-user-drag: none;
+}
+/* 拖题号时，鼠标下面的目标分组亮一圈虚线，松手就落进去 */
+.sort-group.is-drop-target .num-chips {
+  outline: 1.5px dashed var(--brand-600); outline-offset: 4px; border-radius: 10px;
+  background: #faf7ff;
 }
 /* 长按拖动：拖动中的元素淡出 */
 .sort-group.is-dragging,
@@ -1472,7 +1481,7 @@ body.is-sorting .num-chip { cursor: grabbing; }
   position: fixed; z-index: 90; pointer-events: none;
   padding: 6px 10px; border-radius: 10px;
   background: #fff; color: var(--brand-700);
-  font-size: 12px; font-weight: 700;
+  font-size: 12px; font-weight: 700; white-space: nowrap;
   box-shadow: 0 12px 28px rgba(96, 60, 170, .28);
   transform: translate(-50%, -50%) scale(1.05);
 }

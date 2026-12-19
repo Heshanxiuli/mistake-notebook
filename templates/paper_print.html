@@ -166,7 +166,7 @@
         <div class="num-chips">
           {% for item in bucket.items %}
             <a class="num-chip" href="#q-{{ item.no }}" data-jump="{{ item.no }}"
-               data-id="{{ item.pk }}" title="长按拖动换组">{{ item.no }}</a>
+               data-id="{{ item.pk }}" draggable="false" title="长按拖动换组或换顺序">{{ item.no }}</a>
           {% empty %}
             <span class="chips-hint">把题号拖到这里</span>
           {% endfor %}

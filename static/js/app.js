@@ -289,6 +289,14 @@
         var newSheet = doc.querySelector(".preview-sheet");
         if (newSheet && sheet) sheet.innerHTML = newSheet.innerHTML;
 
+        // 参考答案与解析里的题号也跟着新顺序走
+        var newAns = doc.querySelector("#answer-sheet");
+        var oldAns = document.querySelector("#answer-sheet");
+        if (newAns && oldAns) oldAns.innerHTML = newAns.innerHTML;
+        else if (newAns && !oldAns && sheet && sheet.parentNode) {
+          sheet.parentNode.insertBefore(newAns, sheet.nextSibling);
+        } else if (!newAns && oldAns) oldAns.remove();
+
         var newDl = doc.querySelector("#download-form");
         if (newDl) {
           ["group", "sort"].forEach(function (name) {
@@ -446,10 +454,36 @@
     });
   }
 
+  function makeGhost(el, kind) {
+    var ghost = document.createElement("div");
+    ghost.className = "sort-drag-ghost";
+    if (kind === "group") {
+      var name = el.querySelector(".group-name");
+      ghost.textContent = name ? name.textContent.trim() : "";
+    } else {
+      ghost.textContent = el.textContent.trim();
+    }
+    document.body.appendChild(ghost);
+    return ghost;
+  }
+
+  function clearDropTarget() {
+    if (!drawer) return;
+    Array.prototype.forEach.call(drawer.querySelectorAll(".sort-group.is-drop-target"), function (g) {
+      g.classList.remove("is-drop-target");
+    });
+  }
+
   function beginDrag(el, kind, ev) {
-    dragState = { el: el, kind: kind, start: layoutSignature(readGroups()) };
+    dragState = {
+      el: el,
+      kind: kind,
+      start: layoutSignature(readGroups()),
+      ghost: makeGhost(el, kind)
+    };
     el.classList.add("is-dragging");
     document.body.classList.add("is-sorting");
+    try { window.getSelection().removeAllRanges(); } catch (err) {}
     document.addEventListener("pointermove", onDragMove, true);
     document.addEventListener("pointerup", onDragEnd, true);
     document.addEventListener("pointercancel", onDragEnd, true);
@@ -473,9 +507,11 @@
   function moveChip(chip, x, y) {
     var hit = document.elementFromPoint(x, y);
     var group = hit ? hit.closest(".sort-group") : null;
-    if (!group) return;
+    if (!group || !drawer || !drawer.contains(group)) return;
     var box = group.querySelector(".num-chips");
     if (!box) return;
+    clearDropTarget();
+    group.classList.add("is-drop-target");
     var hint = box.querySelector(".chips-hint");
     if (hint) hint.remove();
     var siblings = Array.prototype.slice
@@ -495,6 +531,10 @@
   function onDragMove(ev) {
     if (!dragState) return;
     if (ev.cancelable) ev.preventDefault();
+    if (dragState.ghost) {
+      dragState.ghost.style.left = ev.clientX + "px";
+      dragState.ghost.style.top = ev.clientY + "px";
+    }
     if (dragState.kind === "group") moveGroup(dragState.el, ev.clientY);
     else moveChip(dragState.el, ev.clientX, ev.clientY);
   }
@@ -519,8 +559,11 @@
     if (!dragState) return;
     var el = dragState.el;
     var before = dragState.start;
+    var ghost = dragState.ghost;
     el.classList.remove("is-dragging");
     document.body.classList.remove("is-sorting");
+    if (ghost && ghost.parentNode) ghost.parentNode.removeChild(ghost);
+    clearDropTarget();
     document.removeEventListener("pointermove", onDragMove, true);
     document.removeEventListener("pointerup", onDragEnd, true);
     document.removeEventListener("pointercancel", onDragEnd, true);
@@ -528,10 +571,12 @@
     lastDragEnd = Date.now();
     refreshHints();
     if (layoutSignature(readGroups()) !== before) saveLayout();
+    else toast("位置没变：按住题号拖到别的分组或别的位置再松手");
   }
 
   function watchLongPress(ev) {
     if (ev.button !== undefined && ev.button !== 0) return;
+    if (dragState) return;
     var chip = ev.target.closest(".num-chip");
     var name = ev.target.closest(".group-name");
     // 拖分组名时搬的是整个分组（连名字带下面那排题号），不是那个 span 本身
@@ -561,6 +606,13 @@
 
   if (drawer) {
     drawer.addEventListener("pointerdown", watchLongPress);
+    // 题号是链接、分组名是文字：长按时别让浏览器拉起原生链接拖拽 / 选字 / 右键菜单，不然拖到一半就被它打断
+    drawer.addEventListener("dragstart", function (e) {
+      if (e.target.closest(".num-chip, .group-name")) e.preventDefault();
+    });
+    drawer.addEventListener("contextmenu", function (e) {
+      if (e.target.closest(".num-chip, .group-name")) e.preventDefault();
+    });
     drawer.addEventListener("dblclick", function (e) {
       var name = e.target.closest(".group-name");
       if (!name) return;

@@ -2129,6 +2129,8 @@ class PrintPreviewTests(BaseSetUp):
         self.assertContains(resp, "由易到难")
         self.assertContains(resp, 'data-jump="1"')
         self.assertContains(resp, 'data-jump="2"')
+        # 题号是链接，必须标 draggable=false，不然长按拖动会被浏览器自带的链接拖拽打断
+        self.assertContains(resp, 'draggable="false"')
 
     def test_layout_saves_group_names_and_order(self):
         url = reverse("notebook:paper_layout", args=[self.paper.pk])
@@ -2156,6 +2158,41 @@ class PrintPreviewTests(BaseSetUp):
         # 分组顺序反过来了：「老是错的」里那题（圆的直径）应该排前面
         self.assertLess(html.index("老是错的"), html.index("已经会了"))
         self.assertLess(html.index("圆的直径"), html.index("8/9"))
+
+    def test_moving_chip_to_another_group_reorders_and_renumbers(self):
+        """长按题号拖到别的分组后：题号重新排，右侧题目顺序、分组标签和卷面题号一起变。"""
+        self.client.post(
+            reverse("notebook:paper_layout", args=[self.paper.pk]),
+            json.dumps(
+                {
+                    "mode": "type",
+                    "groups": [
+                        {"name": "计算题", "ids": [self.hard.pk]},
+                        {"name": "应用题", "ids": [self.easy.pk]},
+                    ],
+                }
+            ),
+            content_type="application/json",
+        )
+        html = self.client.get(
+            reverse("notebook:paper_print", args=[self.paper.pk]),
+            {"group": "type", "sort": "easy"},
+        ).content.decode()
+        # 拖过去之后：圆的应用题排第 1 题（在「计算题」组里），8/9 的计算题排第 2 题
+        self.assertIn("计算题 · 1", html)
+        self.assertIn("应用题 · 1", html)
+        first = html[html.index('id="q-1"') : html.index('id="q-2"')]
+        second = html[html.index('id="q-2"') : html.index("</div>", html.index('id="q-2"'))]
+        self.assertIn("圆的直径", first)
+        self.assertIn('<span class="no">1.</span>', first)
+        self.assertIn("8/9", second)
+        self.assertIn('<span class="no">2.</span>', second)
+        # 面板里题号也跟着重排：1 号是原来第 2 题的那道（圆的直径）
+        drawer = html[html.index('id="sort-drawer"') : html.index("drawer-hint")]
+        chip_one = drawer[drawer.index('data-id="%d"' % self.hard.pk) :][:120]
+        self.assertIn(">1</a>", chip_one)
+        chip_two = drawer[drawer.index('data-id="%d"' % self.easy.pk) :][:120]
+        self.assertIn(">2</a>", chip_two)
 
     def test_layout_only_applies_to_its_own_mode(self):
         self.client.post(
