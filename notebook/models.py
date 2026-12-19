@@ -250,8 +250,8 @@ class Chapter(models.Model):
     content = models.TextField("知识点讲解", help_text="一段一行，空行分段")
     exercises = models.JSONField("随堂习题", default=list, blank=True)
     sort = models.PositiveSmallIntegerField("排序", default=0)
-    # 视频讲解：管理员录入一个视频链接（B 站 / 腾讯视频 / 直链 mp4 都行），
-    # 学生端「相关资料」里就出现一张可点的新窗口播放卡片；留空则继续显示整理中的占位。
+    # 视频讲解：管理员录入一个视频链接（B 站 / 腾讯视频 / 优酷 / YouTube / 直链 mp4 都行），
+    # 学生端在「章节总览」里出现视频讲解卡片，点开在应用内嵌的播放页里直接看。
     video_url = models.CharField("视频讲解链接", max_length=300, blank=True)
 
     class Meta:
@@ -300,7 +300,7 @@ class Section(models.Model):
     content = models.TextField("讲解内容", help_text="一行一段，模板里自动编号")
     exercises = models.JSONField("随堂练习", default=list, blank=True)
     sort = models.PositiveSmallIntegerField("排序", default=0)
-    # 同样只存链接，学生端展示为「视频讲解」卡片
+    # 同样只存链接，学生端小节页「相关资料」里给视频讲解卡片，点开在应用内播放；留空用整章视频
     video_url = models.CharField("视频讲解链接", max_length=300, blank=True)
 
     class Meta:

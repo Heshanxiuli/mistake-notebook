@@ -7,7 +7,7 @@
   <a class="back" href="{% url 'notebook:chapter' chapter.pk %}" aria-label="返回本章小节">
     <svg class="ico"><use href="#i-back"/></svg>
   </a>
-  <h2 class="appbar-title">{{ section_no }} {{ section.title }}</h2>
+  <h2 class="appbar-title">{{ section_heading }}</h2>
 </header>
 {% endblock %}
 
@@ -60,20 +60,20 @@
 <section class="panel">
   <h3 class="panel-title"><span class="dot-p"></span>相关资料</h3>
   {% if section.video_url %}
-    <a class="video-card" href="{{ section.video_url }}" target="_blank" rel="noopener">
+    <a class="video-card" href="{% url 'notebook:section_video' section.pk %}">
       <span class="video-play"><svg class="ico"><use href="#i-play"/></svg></span>
       <span class="video-info">
         <strong>视频讲解 · {{ section.title }}</strong>
-        <span>点开在新窗口播放</span>
+        <span>点开在应用里直接播放</span>
       </span>
       <svg class="ico"><use href="#i-next"/></svg>
     </a>
   {% elif chapter.video_url %}
-    <a class="video-card" href="{{ chapter.video_url }}" target="_blank" rel="noopener">
+    <a class="video-card" href="{% url 'notebook:chapter_video' chapter.pk %}?from=section&amp;sid={{ section.pk }}">
       <span class="video-play"><svg class="ico"><use href="#i-play"/></svg></span>
       <span class="video-info">
         <strong>本章视频讲解 · {{ chapter.title }}</strong>
-        <span>点开在新窗口播放</span>
+        <span>点开在应用里直接播放</span>
       </span>
       <svg class="ico"><use href="#i-next"/></svg>
     </a>

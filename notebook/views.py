@@ -19,7 +19,7 @@ import uuid
 from datetime import datetime, time, timedelta
 from functools import lru_cache, wraps
 from io import BytesIO
-from urllib.parse import quote, urlencode
+from urllib.parse import parse_qs, quote, urlencode, urlparse
 
 from django.conf import settings
 from django.contrib import messages
@@ -1012,6 +1012,87 @@ def tag_rename(request, pk):
 
 
 # ---------------------------------------------------------------- 各科资料（教材章节）
+_VIDEO_FILE_EXTS = (".mp4", ".webm", ".ogv", ".ogg", ".mov", ".m4v")
+# 小节名字自己带了序号（「1.1 分数乘整数」「1.1计算机的基础认识」「一、」「第1节」），就不再叠一层自动编号
+_NUMBERED_TITLE_RE = re.compile(
+    r"^\s*(?:\d+(?:\.\d+)+\s*|\d+\s*[、.．)）]|[一二三四五六七八九十]+、|第\s*[一二三四五六七八九十\d]+\s*[节讲课章单元])"
+)
+
+
+def _has_own_number(title):
+    return bool(_NUMBERED_TITLE_RE.match(title or ""))
+
+
+def _video_embed(url):
+    """把后台录的视频链接转成应用内可播放的形态。
+
+    返回 {"kind": "iframe" | "file" | "link", "src": 内嵌/直链地址, "url": 原始链接}：
+    - B 站（player.bilibili.com 播放器地址或 www.bilibili.com/video/BV… 页面地址）、
+      YouTube、腾讯视频、优酷：换成对应的站内嵌播放器，学生端不用跳浏览器；
+    - mp4 / webm 等视频文件直链：用 <video> 原生播放；
+    - 其它网页链接没法可靠内嵌，kind="link"，播放页给「在浏览器里打开」的兜底按钮。
+    """
+    raw = (url or "").strip()
+    if not raw:
+        return {"kind": "link", "src": "", "url": ""}
+    parsed = urlparse(raw)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        return {"kind": "link", "src": raw, "url": raw}
+    host = parsed.netloc.lower()
+    path = parsed.path or ""
+
+    if host.endswith("player.bilibili.com"):
+        return {"kind": "iframe", "src": raw, "url": raw}
+    if host.endswith("bilibili.com"):
+        m = re.search(r"(BV[0-9A-Za-z]{10})", raw)
+        if m:
+            page = parse_qs(parsed.query).get("p", ["1"])[0]
+            if not page.isdigit():
+                page = "1"
+            src = (
+                f"https://player.bilibili.com/player.html?bvid={m.group(1)}"
+                f"&page={page}&high_quality=1&autoplay=0"
+            )
+            return {"kind": "iframe", "src": src, "url": raw}
+    if host in ("youtu.be", "www.youtu.be"):
+        vid = path.strip("/").split("/")[0]
+        if vid:
+            return {"kind": "iframe", "src": f"https://www.youtube.com/embed/{vid}", "url": raw}
+    if host.endswith("youtube.com"):
+        vid = parse_qs(parsed.query).get("v", [""])[0]
+        if not vid and path.startswith("/embed/"):
+            vid = path.split("/embed/")[1].split("/")[0]
+        if not vid and path.startswith("/shorts/"):
+            vid = path.split("/shorts/")[1].split("/")[0]
+        if vid:
+            return {"kind": "iframe", "src": f"https://www.youtube.com/embed/{vid}", "url": raw}
+    if host.endswith("v.qq.com"):
+        m = re.search(r"/([A-Za-z0-9]{8,})\.html", path)
+        if m:
+            return {"kind": "iframe", "src": f"https://v.qq.com/txp/iframe/player.html?vid={m.group(1)}", "url": raw}
+    if host.endswith("youku.com"):
+        m = re.search(r"id_([A-Za-z0-9=]+)\.html", path)
+        if m:
+            return {"kind": "iframe", "src": f"https://player.youku.com/embed/{m.group(1)}", "url": raw}
+    if path.lower().endswith(_VIDEO_FILE_EXTS):
+        return {"kind": "file", "src": raw, "url": raw}
+    return {"kind": "link", "src": raw, "url": raw}
+
+
+def _chapter_overview_parts(chapter):
+    """章节总览里已经录了哪些东西：有简介 / 知识点 N 条 / 随堂练习 N 道 / 有视频讲解。"""
+    filled = []
+    if chapter.summary:
+        filled.append("有简介")
+    if chapter.paragraphs:
+        filled.append(f"知识点 {len(chapter.paragraphs)} 条")
+    if chapter.exercise_count:
+        filled.append(f"随堂练习 {chapter.exercise_count} 道")
+    if chapter.video_url:
+        filled.append("有视频讲解")
+    return filled
+
+
 @login_required
 def library(request, subject_id):
     """科目资料：默认人教版，右上角可切版本；按「章 → 节」列出讲解与练习。
@@ -1041,12 +1122,9 @@ def library(request, subject_id):
     rows = []
     for chapter in qs.filter(version=selected).order_by("sort", "id"):
         sections = list(chapter.sections.all())
-        if sections:
-            kp_count = sum(len(s.paragraphs) for s in sections)
-            ex_count = sum(s.exercise_count for s in sections)
-        else:
-            kp_count = len(chapter.paragraphs)
-            ex_count = chapter.exercise_count
+        # 整章「章节总览」里的知识点 / 练习 + 各小节里的，一起算进这一章的总数
+        kp_count = len(chapter.paragraphs) + sum(len(s.paragraphs) for s in sections)
+        ex_count = chapter.exercise_count + sum(s.exercise_count for s in sections)
         rows.append(
             {
                 "chapter": chapter,
@@ -1074,7 +1152,11 @@ def library(request, subject_id):
 
 @login_required
 def chapter_detail(request, pk):
-    """章节详情：先列小节，没拆小节的章节直接给整章讲解 + 习题。"""
+    """章节详情：最上面一栏是「章节总览」（整章简介 / 知识点讲解 / 随堂练习 / 视频讲解），
+    下面列本章小节，点进小节看每一节自己的讲解和练习。
+
+    两个入口一一对应后台资料录入的章节页：后台「章节总览」长条 + 小节长条。
+    """
     chapter = get_object_or_404(Chapter.objects.select_related("subject"), pk=pk)
     siblings = list(
         Chapter.objects.filter(
@@ -1087,9 +1169,18 @@ def chapter_detail(request, pk):
     chapter_no = index + 1
 
     sections = list(chapter.sections.all())
-    section_rows = [
-        {"section": s, "no": f"{chapter_no}.{i + 1}"} for i, s in enumerate(sections)
-    ]
+    section_rows = []
+    for i, s in enumerate(sections):
+        # 小节名字自己带了序号（比如「1.1计算机的基础认识」）就不重复叠「1.1」
+        no = "" if _has_own_number(s.title) else f"{chapter_no}.{i + 1}"
+        section_rows.append({"section": s, "no": no})
+
+    filled = _chapter_overview_parts(chapter)
+    overview_meta = (
+        " · ".join(filled) + " · 点开查看"
+        if filled
+        else "整章简介 · 知识点讲解 · 随堂练习 · 视频讲解 · 还没录入"
+    )
 
     return render(
         request,
@@ -1100,10 +1191,91 @@ def chapter_detail(request, pk):
             "chapter_no": chapter_no,
             "section_rows": section_rows,
             "lesson_count": len(sections),
-            "total_kp": sum(len(s.paragraphs) for s in sections),
-            "total_ex": sum(s.exercise_count for s in sections),
+            "total_kp": len(chapter.paragraphs) + sum(len(s.paragraphs) for s in sections),
+            "total_ex": chapter.exercise_count + sum(s.exercise_count for s in sections),
+            "overview_meta": overview_meta,
             "prev": siblings[index - 1] if index > 0 else None,
             "next": siblings[index + 1] if index + 1 < len(siblings) else None,
+        },
+    )
+
+
+@login_required
+def chapter_overview(request, pk):
+    """学生端「章节总览」：整章简介 + 知识点讲解 + 随堂练习 + 视频讲解都收在这一页。
+
+    后台把视频放进了「章节总览」里，学生端也不再在章节页单独挂一张视频面板。
+    """
+    chapter = get_object_or_404(Chapter.objects.select_related("subject"), pk=pk)
+    video = _video_embed(chapter.video_url) if chapter.video_url else None
+    return render(
+        request,
+        "chapter_overview.html",
+        {
+            "active_tab": "home",
+            "chapter": chapter,
+            "video": video,
+        },
+    )
+
+
+@login_required
+def chapter_video(request, pk):
+    """应用内视频播放页：整章视频（B 站等内嵌 iframe，mp4 直链用 <video> 原生播放）。"""
+    chapter = get_object_or_404(Chapter.objects.select_related("subject"), pk=pk)
+    if not chapter.video_url:
+        messages.info(request, "这一章还没有配视频讲解")
+        return redirect("notebook:chapter_overview", pk=chapter.pk)
+
+    back_url = reverse("notebook:chapter_overview", args=[chapter.pk])
+    back_label = "返回章节总览"
+    # 从某个小节页回落到本章视频时，返回键带回那个小节
+    sid = request.GET.get("sid", "")
+    if request.GET.get("from") == "section" and sid.isdigit():
+        sec = Section.objects.filter(pk=int(sid), chapter=chapter).first()
+        if sec:
+            back_url = reverse("notebook:section", args=[sec.pk])
+            back_label = "返回小节"
+    return render(
+        request,
+        "video.html",
+        {
+            "active_tab": "home",
+            "video": _video_embed(chapter.video_url),
+            "video_title": f"{chapter.title} · 视频讲解",
+            "video_crumb": f"{chapter.subject.name} · {chapter.grade} · {chapter.get_version_display()}",
+            "video_source": "章节总览 · 视频讲解",
+            "back_url": back_url,
+            "back_label": back_label,
+        },
+    )
+
+
+@login_required
+def section_video(request, pk):
+    """应用内视频播放页：小节视频；小节没配就用本章视频。"""
+    section = get_object_or_404(
+        Section.objects.select_related("chapter", "chapter__subject"), pk=pk
+    )
+    chapter = section.chapter
+    url = section.video_url or chapter.video_url
+    if not url:
+        messages.info(request, "这一节还没有配视频讲解，先看文字讲解和随堂练习吧")
+        return redirect("notebook:section", pk=section.pk)
+    is_own = bool(section.video_url)
+    return render(
+        request,
+        "video.html",
+        {
+            "active_tab": "home",
+            "video": _video_embed(url),
+            "video_title": (
+                f"{section.title} · 视频讲解" if is_own else f"{chapter.title} · 本章视频讲解"
+            ),
+            "video_crumb": f"{chapter.subject.name} · {chapter.title} · {section.title}",
+            "video_source": "小节视频讲解" if is_own else "本章视频讲解（这一节没单独配，先用整章的）",
+            "back_url": reverse("notebook:section", args=[section.pk]),
+            "back_label": "返回小节",
         },
     )
 
@@ -1126,6 +1298,11 @@ def section_detail(request, pk):
         ).order_by("sort", "id")
     )
     chapter_no = next((i + 1 for i, c in enumerate(siblings) if c.pk == chapter.pk), 1)
+    section_no = f"{chapter_no}.{index + 1}"
+    # 小节名字自己带序号时，页头只显示名字，不叠成「1.1 1.1计算机的基础认识」
+    section_heading = (
+        section.title if _has_own_number(section.title) else f"{section_no} {section.title}"
+    )
 
     return render(
         request,
@@ -1134,7 +1311,8 @@ def section_detail(request, pk):
             "active_tab": "home",
             "chapter": chapter,
             "section": section,
-            "section_no": f"{chapter_no}.{index + 1}",
+            "section_no": section_no,
+            "section_heading": section_heading,
             "prev": sections[index - 1] if index > 0 else None,
             "next": sections[index + 1] if index + 1 < len(sections) else None,
             "prev_no": f"{chapter_no}.{index}" if index > 0 else "",

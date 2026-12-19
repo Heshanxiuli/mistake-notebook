@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block bodyclass %}no-tabbar{% endblock %}
+{% block title %}{{ video_title }}{% endblock %}
+
+{% block header %}
+<header class="appbar">
+  <a class="back" href="{{ back_url }}" aria-label="{{ back_label }}">
+    <svg class="ico"><use href="#i-back"/></svg>
+  </a>
+  <h2 class="appbar-title">视频讲解</h2>
+</header>
+{% endblock %}
+
+{% block content %}
+<p class="chapter-crumb">{{ video_crumb }} · {{ video_source }}</p>
+
+<h1 class="chapter-title" style="margin-bottom:14px;">{{ video_title }}</h1>
+
+{% if video.kind == "iframe" %}
+  <div class="video-stage">
+    <iframe class="video-frame"
+            src="{{ video.src }}"
+            title="{{ video_title }}"
+            allow="autoplay; fullscreen; picture-in-picture; encrypted-media"
+            referrerpolicy="no-referrer-when-downgrade"
+            frameborder="0"
+            scrolling="no"></iframe>
+  </div>
+  <p class="video-tip">
+    <svg class="ico"><use href="#i-info"/></svg>
+    <span>视频已经嵌在应用里直接播放；想全屏看，点播放器画面里的全屏按钮就行。</span>
+  </p>
+{% elif video.kind == "file" %}
+  <div class="video-stage">
+    <video class="video-el" src="{{ video.src }}" controls playsinline preload="metadata"></video>
+  </div>
+  <p class="video-tip">
+    <svg class="ico"><use href="#i-info"/></svg>
+    <span>点播放键就能看，也可以拖进度条、全屏。</span>
+  </p>
+{% else %}
+  <div class="video-stage is-fallback">
+    <div class="video-fallback">
+      <span class="video-fallback-play"><svg class="ico"><use href="#i-play"/></svg></span>
+      <p>这个视频链接来自其他网站，没法直接嵌在应用里播放。</p>
+      <a class="btn btn-primary btn-sm" href="{{ video.url }}" target="_blank" rel="noopener">在浏览器里打开</a>
+    </div>
+  </div>
+  <p class="video-tip">
+    <svg class="ico"><use href="#i-info"/></svg>
+    <span>后台把视频换成 B 站、腾讯视频、优酷的链接或 mp4 直链，就能在应用里直接看了。</span>
+  </p>
+{% endif %}
+
+<div class="chapter-nav" style="justify-content:flex-start;">
+  <a class="btn btn-sm" href="{{ back_url }}">← {{ back_label }}</a>
+</div>
+
+{% endblock %}
+
+{% block tabbar %}{% endblock %}

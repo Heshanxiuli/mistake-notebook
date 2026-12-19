@@ -16,20 +16,26 @@
   <p class="chapter-crumb">{{ chapter.grade }} · {{ chapter.get_version_display }}</p>
   <h1 class="chapter-title">{{ chapter.title }}</h1>
   <div class="chips" style="margin:10px 0 0;">
-    {% if section_rows %}
+    {% if lesson_count %}
       <span class="chip" style="pointer-events:none;">{{ lesson_count }} 个小节</span>
-      <span class="chip" style="pointer-events:none;">{{ total_kp }} 个知识点</span>
-      <span class="chip" style="pointer-events:none;">{{ total_ex }} 道练习</span>
-    {% else %}
-      <span class="chip" style="pointer-events:none;">{{ chapter.get_version_display }}</span>
-      <span class="chip" style="pointer-events:none;">{{ chapter.paragraphs|length }} 个知识点</span>
-      <span class="chip" style="pointer-events:none;">{{ chapter.exercise_count }} 道练习</span>
     {% endif %}
+    <span class="chip" style="pointer-events:none;">{{ total_kp }} 个知识点</span>
+    <span class="chip" style="pointer-events:none;">{{ total_ex }} 道练习</span>
   </div>
   {% if chapter.summary %}
     <p class="chapter-summary">{{ chapter.summary }}</p>
   {% endif %}
 </div>
+
+{# 跟后台「资料录入」的章节页一一对应：这里一栏「章节总览」，下面一栏一栏是本章小节 #}
+<a class="ch-overview" href="{% url 'notebook:chapter_overview' chapter.pk %}">
+  <span class="ch-ov-icon"><svg class="ico"><use href="#i-book"/></svg></span>
+  <span class="ch-ov-text">
+    <span class="ch-ov-title">章节总览</span>
+    <span class="ch-ov-sub">{{ overview_meta }}</span>
+  </span>
+  <span class="row-go"><svg class="ico"><use href="#i-next"/></svg></span>
+</a>
 
 {% if section_rows %}
   <section class="panel">
@@ -37,7 +43,7 @@
     <div class="lesson-list">
       {% for row in section_rows %}
         <a class="lesson-row" href="{% url 'notebook:section' row.section.pk %}">
-          <span class="lesson-no">{{ row.no }}</span>
+          {% if row.no %}<span class="lesson-no">{{ row.no }}</span>{% endif %}
           <span class="lesson-name">{{ row.section.title }}</span>
           <span class="lesson-meta">{{ row.section.paragraphs|length }} 讲 · {{ row.section.exercise_count }} 练</span>
           <svg class="ico"><use href="#i-next"/></svg>
@@ -46,55 +52,14 @@
     </div>
   </section>
   <p class="small muted" style="margin:12px 4px 0;line-height:1.7;">
-    按教材顺序点进小节，看完讲解直接做随堂练习，答案折叠着，做完再展开对。
+    按教材顺序点进小节，看完讲解直接做随堂练习，答案折叠着，做完再展开对；整章简介、知识点讲解和视频讲解都在上面的「章节总览」里。
   </p>
 {% else %}
   <section class="panel">
-    <h3 class="panel-title"><span class="dot-p"></span>知识点讲解</h3>
-    {% for para in chapter.paragraphs %}
-      <div class="kp-item">
-        <span class="kp-no">{{ forloop.counter }}</span>
-        <p class="kp-text">{{ para }}</p>
-      </div>
-    {% empty %}
-      <p class="small muted">这一章还没有讲解内容，去后台补一条吧。</p>
-    {% endfor %}
-  </section>
-
-  <section class="panel">
-    <h3 class="panel-title"><span class="dot-p"></span>随堂练习</h3>
-    {% for item in chapter.exercises %}
-      <div class="ex-item">
-        <div class="ex-head">
-          <span class="ex-no">{{ forloop.counter }}</span>
-          <p class="ex-q">{{ item.q }}</p>
-          <a class="ex-add" href="{% url 'notebook:mistake_create' %}?stem={{ item.q|urlencode }}&amp;answer={{ item.answer|urlencode }}{% if item.analysis %}&amp;analysis={{ item.analysis|urlencode }}{% endif %}&amp;subject={{ chapter.subject_id }}&amp;from=library&amp;back={{ request.path|urlencode }}">
-            <svg class="ico"><use href="#i-camera"/></svg>加入错题
-          </a>
-        </div>
-        <button type="button" class="ex-toggle" data-answer-toggle aria-expanded="false"><span class="ex-toggle-label">参考答案</span><svg class="ico"><use href="#i-down"/></svg></button>
-        <div class="ex-answer" hidden>
-          <p><strong>答案</strong>{{ item.answer }}</p>
-          {% if item.analysis %}<p><strong>解析</strong>{{ item.analysis }}</p>{% endif %}
-        </div>
-      </div>
-    {% empty %}
-      <p class="small muted">这一章还没有配练习。</p>
-    {% endfor %}
-  </section>
-{% endif %}
-
-{% if chapter.video_url %}
-  <section class="panel">
-    <h3 class="panel-title"><span class="dot-p"></span>视频讲解</h3>
-    <a class="video-card" href="{{ chapter.video_url }}" target="_blank" rel="noopener">
-      <span class="video-play"><svg class="ico"><use href="#i-play"/></svg></span>
-      <span class="video-info">
-        <strong>{{ chapter.title }} · 视频讲解</strong>
-        <span>点开在新窗口播放</span>
-      </span>
-      <svg class="ico"><use href="#i-next"/></svg>
-    </a>
+    <h3 class="panel-title"><span class="dot-p"></span>本章小节</h3>
+    <p class="small muted" style="margin:0;line-height:1.7;">
+      这一章还没拆小节，整章的知识点讲解、随堂练习和视频讲解都在上面的「章节总览」里。
+    </p>
   </section>
 {% endif %}
 
@@ -110,4 +75,3 @@
 {% endblock %}
 
 {% block tabbar %}{% endblock %}
-

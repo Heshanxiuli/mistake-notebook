@@ -2800,3 +2800,54 @@ details[open] > summary .mg-caret { transform: rotate(180deg); }
   font-size: 13px; font-weight: 700; letter-spacing: .5px;
   border-radius: 0 var(--r-lg) var(--r-lg) 0; cursor: pointer;
 }
+
+/* 学生端章节页顶部「章节总览」长条：跟后台资料录入的章节页同款，排在「本章小节」上面 */
+.ch-overview {
+  display: flex; align-items: center; gap: 11px;
+  padding: 13px 12px 13px 14px;
+  background: var(--card); border-radius: var(--r-lg);
+  box-shadow: var(--shadow-card);
+  color: inherit; text-decoration: none;
+  margin-bottom: 14px;
+  -webkit-tap-highlight-color: transparent;
+}
+.ch-overview:active { background: #faf7ff; }
+.ch-overview .ch-ov-icon {
+  flex: 0 0 auto; width: 36px; height: 36px; border-radius: 12px;
+  background: var(--brand-100); color: var(--brand-700);
+  display: grid; place-items: center;
+}
+.ch-overview .ch-ov-icon .ico { width: 19px; height: 19px; }
+.ch-overview .ch-ov-text { flex: 1 1 auto; min-width: 0; display: block; }
+.ch-overview .ch-ov-title { display: block; font-size: 16px; font-weight: 700; line-height: 1.35; color: var(--ink); }
+.ch-overview .ch-ov-sub { display: block; margin-top: 3px; font-size: 11.5px; color: var(--muted); line-height: 1.5; }
+.ch-overview .row-go .ico { width: 15px; height: 15px; stroke-width: 2.2; }
+
+/* 学生端「章节总览」页：章节简介 */
+.ov-summary { margin: 0; font-size: 13px; line-height: 1.7; color: var(--ink-2); }
+
+/* 学生端应用内视频播放页 */
+.video-stage {
+  width: 100%; aspect-ratio: 16 / 9;
+  border-radius: 18px; overflow: hidden;
+  background: #14101f;
+  box-shadow: 0 10px 26px rgba(56, 32, 110, .18);
+  display: flex; align-items: center; justify-content: center;
+}
+.video-stage.is-fallback { aspect-ratio: auto; min-height: 190px; }
+.video-stage .video-frame { width: 100%; height: 100%; border: 0; display: block; }
+.video-stage .video-el { width: 100%; height: 100%; display: block; background: #000; object-fit: contain; }
+.video-fallback { display: grid; justify-items: center; gap: 10px; padding: 24px 18px; text-align: center; }
+.video-fallback p { margin: 0; font-size: 12.5px; line-height: 1.6; color: #d9d0f2; }
+.video-fallback-play {
+  width: 44px; height: 42px; border-radius: 50%;
+  background: var(--brand-600); color: #fff;
+  display: grid; place-items: center;
+  box-shadow: 0 4px 12px rgba(139, 92, 246, .35);
+}
+.video-fallback-play .ico { width: 20px; height: 20px; }
+.video-tip {
+  display: flex; align-items: flex-start; gap: 7px;
+  margin: 12px 4px 0; font-size: 12px; color: var(--muted); line-height: 1.6;
+}
+.video-tip .ico { width: 15px; height: 15px; flex: 0 0 auto; margin-top: 1px; color: var(--brand-600); }

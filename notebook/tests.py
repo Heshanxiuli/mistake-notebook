@@ -1324,13 +1324,27 @@ class LibraryTests(BaseSetUp):
         self.assertNotContains(resp, "分数乘法")
 
     def test_chapter_detail_shows_content_and_exercises(self):
+        """章节页先给「章节总览」一栏；整章的知识点讲解 / 随堂练习都在总览页里。"""
         self.login()
-        resp = self.client.get(reverse("notebook:chapter", args=[self.renjiao.pk]))
+        chapter_page = self.client.get(reverse("notebook:chapter", args=[self.renjiao.pk]))
+        self.assertEqual(chapter_page.status_code, 200)
+        self.assertContains(chapter_page, "章节总览")
+        self.assertContains(chapter_page, reverse("notebook:chapter_overview", args=[self.renjiao.pk]))
+        self.assertContains(chapter_page, "有简介")
+        self.assertContains(chapter_page, "知识点 2 条")
+        self.assertContains(chapter_page, "随堂练习 1 道")
+        # 整章讲解和练习不再堆在章节页上，点进章节总览才看
+        self.assertNotContains(chapter_page, "3/8 × 4 = ?")
+
+        resp = self.client.get(reverse("notebook:chapter_overview", args=[self.renjiao.pk]))
         self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "章节简介")
         self.assertContains(resp, "知识点讲解")
         self.assertContains(resp, "随堂练习")
         self.assertContains(resp, "3/8 × 4 = ?")
         self.assertContains(resp, "3/2")
+        self.assertContains(resp, "参考答案")
+        self.assertContains(resp, "加入错题")
 
     def test_library_requires_login(self):
         resp = self.client.get(reverse("notebook:library", args=[self.subject.pk]))
@@ -1438,6 +1452,134 @@ class LibraryTests(BaseSetUp):
         self.assertContains(resp, "is-locked")
         self.assertContains(resp, f'value="{self.subject.pk}"')
         self.assertNotContains(resp, f'value="{other.pk}"')
+
+    def test_chapter_page_echoes_admin_sections_and_totals(self):
+        """学生端章节页和后台资料录入章节页一一对应：章节总览一栏 + 小节一栏栏，数字两边对得上。"""
+        self.renjiao.video_url = "https://player.bilibili.com/player.html?bvid=BV1SHCszjE97&page=1"
+        self.renjiao.save(update_fields=["video_url"])
+        # 小节名字自己带了序号（像后台里录的「1.1计算机的基础认识」）就不再叠一层「1.1」
+        s1 = Section.objects.create(chapter=self.renjiao, title="1.1 分数乘整数", content="讲解一\n讲解二", exercises=[{"q": "题一", "answer": "答一"}], sort=1)
+        s2 = Section.objects.create(chapter=self.renjiao, title="分数乘分数", content="讲解三", exercises=[], sort=2)
+
+        self.login()
+        page = self.client.get(reverse("notebook:chapter", args=[self.renjiao.pk])).content.decode()
+        # 章节总览在「本章小节」上面
+        self.assertIn("章节总览", page)
+        self.assertLess(page.index("章节总览"), page.index("本章小节"))
+        # 总量 = 整章总览里的 + 各小节里的：2 条 + 3 条 = 5 条知识点；1 道 + 1 道 = 2 道练习
+        self.assertIn("2 个小节", page)
+        self.assertIn("5 个知识点", page)
+        self.assertIn("2 道练习", page)
+        self.assertIn("知识点 2 条", page)
+        self.assertIn("随堂练习 1 道", page)
+        self.assertIn("有视频讲解", page)
+        # 小节行：自带序号的只显示名字本身（跟后台长条一致），没带的自动补「1.2」
+        self.assertIn("1.1 分数乘整数", page)
+        self.assertNotIn("1.1 1.1 分数乘整数", page)
+        self.assertIn("1.2", page)
+        self.assertIn("分数乘分数", page)
+        self.assertIn("2 讲 · 1 练", page)
+        self.assertIn("1 讲 · 0 练", page)
+        self.assertIn(reverse("notebook:section", args=[s1.pk]), page)
+        self.assertIn(reverse("notebook:section", args=[s2.pk]), page)
+        # 学科页章节卡片的总数也跟着一起算
+        lib = self.client.get(reverse("notebook:library", args=[self.subject.pk])).content.decode()
+        self.assertIn("2 个小节", lib)
+        self.assertIn("5 个知识点", lib)
+        self.assertIn("2 道练习", lib)
+
+    def test_no_section_chapter_points_to_overview(self):
+        """没拆小节的章节：章节页也给「章节总览」一栏，不再把整章内容摊在章节页上。"""
+        self.login()
+        page = self.client.get(reverse("notebook:chapter", args=[self.beishida.pk])).content.decode()
+        self.assertIn("章节总览", page)
+        self.assertIn(reverse("notebook:chapter_overview", args=[self.beishida.pk]), page)
+        self.assertIn("还没拆小节", page)
+        self.assertNotIn("同圆内 d = 2r。", page)
+        overview = self.client.get(reverse("notebook:chapter_overview", args=[self.beishida.pk]))
+        self.assertContains(overview, "同圆内 d = 2r。")
+        self.assertContains(overview, "还没有配练习")
+
+    def test_video_player_embeds_bilibili_and_direct_files(self):
+        """视频在应用里直接看：B 站链接换成内嵌播放器，mp4 直链用 <video>，没配视频就退回上一页。"""
+        sec = Section.objects.create(chapter=self.renjiao, title="1.1 分数乘整数", content="讲解", sort=1)
+        self.login()
+        # 没配视频：视频播放页退回章节总览 / 小节页
+        resp = self.client.get(reverse("notebook:chapter_video", args=[self.renjiao.pk]))
+        self.assertEqual(resp["Location"], reverse("notebook:chapter_overview", args=[self.renjiao.pk]))
+        resp = self.client.get(reverse("notebook:section_video", args=[sec.pk]))
+        self.assertEqual(resp["Location"], reverse("notebook:section", args=[sec.pk]))
+
+        # 后台填了 B 站播放器地址（演示库里就是这种）：原样内嵌
+        self.renjiao.video_url = "https://player.bilibili.com/player.html?bvid=BV1SHCszjE97&page=1"
+        self.renjiao.save(update_fields=["video_url"])
+        player = self.client.get(reverse("notebook:chapter_video", args=[self.renjiao.pk])).content.decode()
+        self.assertIn('class="video-stage"', player)
+        self.assertIn("<iframe", player)
+        self.assertIn("player.bilibili.com/player.html?bvid=BV1SHCszjE97", player)
+        self.assertNotIn("点开在新窗口播放", player)
+
+        # 填的是 B 站网页版地址：自动换成内嵌播放器，带上分 P
+        self.renjiao.video_url = "https://www.bilibili.com/video/BV1SHCszjE97/?p=2&spm_id_from=333"
+        self.renjiao.save(update_fields=["video_url"])
+        player = self.client.get(reverse("notebook:chapter_video", args=[self.renjiao.pk])).content.decode()
+        self.assertIn("player.bilibili.com/player.html?bvid=BV1SHCszjE97&amp;page=2", player)
+
+        # 腾讯视频 / 优酷 / YouTube
+        for url, expect in [
+            ("https://v.qq.com/x/page/a0012abc123.html", "v.qq.com/txp/iframe/player.html?vid=a0012abc123"),
+            ("https://v.youku.com/v_show/id_XNDk1MjM0NTY=.html", "player.youku.com/embed/XNDk1MjM0NTY="),
+            ("https://www.youtube.com/watch?v=dQw4w9WgXcQ", "www.youtube.com/embed/dQw4w9WgXcQ"),
+        ]:
+            self.renjiao.video_url = url
+            self.renjiao.save(update_fields=["video_url"])
+            player = self.client.get(reverse("notebook:chapter_video", args=[self.renjiao.pk])).content.decode()
+            self.assertIn(expect, player)
+            self.assertIn("<iframe", player)
+
+        # mp4 直链：用 <video> 原生播放
+        self.renjiao.video_url = "https://cdn.example.com/lessons/ch1.mp4"
+        self.renjiao.save(update_fields=["video_url"])
+        player = self.client.get(reverse("notebook:chapter_video", args=[self.renjiao.pk])).content.decode()
+        self.assertIn("<video", player)
+        self.assertIn('src="https://cdn.example.com/lessons/ch1.mp4"', player)
+        self.assertNotIn("<iframe", player)
+
+        # 小节自己挂了视频：优先播小节的；从章节页回落进来时返回键回小节
+        sec.video_url = "https://cdn.example.com/lessons/sec1.mp4"
+        sec.save(update_fields=["video_url"])
+        player = self.client.get(reverse("notebook:section_video", args=[sec.pk])).content.decode()
+        self.assertIn("sec1.mp4", player)
+        self.assertIn("返回小节", player)
+        sec.video_url = ""
+        sec.save(update_fields=["video_url"])
+        player = self.client.get(
+            reverse("notebook:chapter_video", args=[self.renjiao.pk]),
+            {"from": "section", "sid": str(sec.pk)},
+        ).content.decode()
+        self.assertIn("返回小节", player)
+        self.assertIn(reverse("notebook:section", args=[sec.pk]), player)
+        # sid 不是本章的小节就不认，乖乖回章节总览
+        player = self.client.get(
+            reverse("notebook:chapter_video", args=[self.renjiao.pk]),
+            {"from": "section", "sid": "999999"},
+        ).content.decode()
+        self.assertIn("返回章节总览", player)
+
+        # 学生端这些新页面都要登录；小节详情页头不重复叠序号
+        self.client.logout()
+        for name, args in [
+            ("chapter_overview", [self.renjiao.pk]),
+            ("chapter_video", [self.renjiao.pk]),
+            ("section_video", [sec.pk]),
+        ]:
+            resp = self.client.get(reverse("notebook:" + name, args=args))
+            self.assertEqual(resp.status_code, 302)
+            self.assertIn("/login", resp["Location"])
+        self.login()
+        page = self.client.get(reverse("notebook:section", args=[sec.pk])).content.decode()
+        self.assertIn("1.1 分数乘整数", page)
+        self.assertNotIn("1.1 1.1 分数乘整数", page)
 
 
 class PaperExportTests(BaseSetUp):
@@ -3180,33 +3322,49 @@ class ManageDashboardTests(BaseSetUp):
 
     def test_video_card_shown_on_student_pages(self):
         self.login()  # 学生
-        # 没配视频：小节页显示整理中的占位
+        # 没配视频：小节页显示整理中的占位；章节页和章节总览里都没有视频卡
         page = self.client.get(reverse("notebook:section", args=[self.section.pk]))
         self.assertContains(page, "视频讲解还在整理")
         self.assertNotContains(page, "video-card")
         chapter_page = self.client.get(reverse("notebook:chapter", args=[self.chapter.pk]))
         self.assertNotContains(chapter_page, "video-card")
+        overview_page = self.client.get(reverse("notebook:chapter_overview", args=[self.chapter.pk]))
+        self.assertNotContains(overview_page, "video-card")
 
-        # 小节挂了视频：出现可点卡片
+        # 小节挂了视频：小节页出现卡片，点进去是应用内播放页（不再直接跳浏览器）
         self.section.video_url = "https://example.com/section-video"
         self.section.save(update_fields=["video_url"])
         page = self.client.get(reverse("notebook:section", args=[self.section.pk]))
         self.assertContains(page, 'class="video-card"')
-        self.assertContains(page, "https://example.com/section-video")
-        self.assertContains(page, "点开在新窗口播放")
+        self.assertContains(page, reverse("notebook:section_video", args=[self.section.pk]))
+        self.assertNotContains(page, "点开在新窗口播放")
         self.assertNotContains(page, "视频讲解还在整理")
+        # 不认识的网站：播放页给兜底外链按钮
+        player = self.client.get(reverse("notebook:section_video", args=[self.section.pk]))
+        self.assertContains(player, "https://example.com/section-video")
+        self.assertContains(player, "在浏览器里打开")
 
-        # 小节没配、章节配了：小节页回落到本章视频，章节页也有视频面板
+        # 小节没配、章节配了：小节页回落到本章视频（同样走应用内播放页），章节总览里放视频卡
         self.section.video_url = ""
         self.section.save(update_fields=["video_url"])
         self.chapter.video_url = "https://example.com/chapter-video"
         self.chapter.save(update_fields=["video_url"])
         page = self.client.get(reverse("notebook:section", args=[self.section.pk]))
-        self.assertContains(page, "https://example.com/chapter-video")
         self.assertContains(page, "本章视频讲解")
+        self.assertContains(
+            page,
+            reverse("notebook:chapter_video", args=[self.chapter.pk]) + "?from=section&amp;sid=" + str(self.section.pk),
+        )
         chapter_page = self.client.get(reverse("notebook:chapter", args=[self.chapter.pk]))
-        self.assertContains(chapter_page, "https://example.com/chapter-video")
-        self.assertContains(chapter_page, "视频讲解")
+        self.assertNotContains(chapter_page, "video-card")  # 视频收进章节总览，不再单独挂在章节页底下
+        self.assertContains(chapter_page, "有视频讲解")
+        overview_page = self.client.get(reverse("notebook:chapter_overview", args=[self.chapter.pk]))
+        self.assertContains(overview_page, "视频讲解")
+        self.assertContains(overview_page, 'class="video-card"')
+        self.assertContains(overview_page, reverse("notebook:chapter_video", args=[self.chapter.pk]))
+        # 从章节总览进去的播放页，返回键回章节总览
+        player = self.client.get(reverse("notebook:chapter_video", args=[self.chapter.pk]))
+        self.assertContains(player, "返回章节总览")
 
     # ------------------------------------------------ 3/4/5 数据与统计
     def test_records_papers_and_usage_blocks_show_real_data(self):
