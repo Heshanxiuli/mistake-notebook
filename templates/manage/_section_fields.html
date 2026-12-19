@@ -1,28 +1,20 @@
-{% comment %}小节表单字段：section 为空是新增（要带 chapter），有值是在编辑{% endcomment %}
-{% if section %}
-  <input type="hidden" name="section_id" value="{{ section.pk }}">
-{% else %}
-  <input type="hidden" name="chapter" value="{{ chapter.pk }}">
-{% endif %}
+{% comment %}小节内容表单：讲解、随堂练习、视频讲解链接（小节名字双击页面标题改）{% endcomment %}
+<input type="hidden" name="section_id" value="{{ section.pk }}">
 <div class="mg-form-grid">
   <div class="field mg-span-2">
-    <label>小节名称 *</label>
-    <input class="input" name="title" required maxlength="60" value="{{ section.title|default:'' }}" placeholder="如：1.1 分数乘整数">
-  </div>
-  <div class="field mg-span-2">
     <label>讲解内容</label>
-    <textarea class="input" name="content" rows="4" placeholder="一行一段，学生端自动编号">{{ section.content|default:'' }}</textarea>
+    <textarea class="input" name="content" rows="6" placeholder="一行一段，学生端会自动编号">{{ section.content }}</textarea>
   </div>
   <div class="field mg-span-2">
     <label>随堂练习</label>
-    <textarea class="input" name="exercises" rows="3" placeholder="每行一题：题干 | 答案 | 解析">{{ section.exercises_text|default:'' }}</textarea>
+    <textarea class="input" name="exercises" rows="4" placeholder="每行一题：题干 | 答案 | 解析">{{ section.exercises_text }}</textarea>
   </div>
   <div class="field mg-span-2">
     <label>视频讲解链接</label>
-    <input class="input" name="video_url" value="{{ section.video_url|default:'' }}" placeholder="https://... 选填">
+    <input class="input" name="video_url" value="{{ section.video_url }}" placeholder="https://... 选填">
   </div>
   <div class="field">
     <label>排序</label>
-    <input class="input" name="sort" type="number" min="0" value="{{ section.sort|default:0 }}">
+    <input class="input" name="sort" type="number" min="0" value="{{ section.sort }}">
   </div>
 </div>

@@ -1,0 +1,21 @@
+{% extends "manage/base_manage.html" %}
+{% block title %}{{ section.title }} · 知识内容 · 管理后台{% endblock %}
+{% block page_title %}<span class="lib-title-inline" data-lib-rename data-lib-rename-url="{% url 'notebook:manage_section_rename' section.pk %}" data-rename-kind="text" data-rename-value="{{ section.title }}" title="双击改名">{{ section.title }}</span>{% endblock %}
+{% block back_href %}{% url 'notebook:manage_chapter' chapter.pk %}{% endblock %}
+
+{% block content %}
+<p class="lib-crumb">{{ chapter.subject.name }} · {{ chapter.grade }} · {{ version_label }} · {{ chapter.title }} · 双击上方标题可改名</p>
+
+<form class="mg-form lib-card lib-form" method="post" action="{% url 'notebook:manage_section_save' %}">
+  {% csrf_token %}
+  {% include "manage/_section_fields.html" with section=section %}
+  <button class="btn btn-primary btn-block" type="submit">保存知识内容</button>
+</form>
+
+<form class="lib-danger-row" method="post" action="{% url 'notebook:manage_section_delete' section.pk %}" data-confirm="确定删除小节「{{ section.title }}」吗？">
+  {% csrf_token %}
+  <button class="btn btn-sm btn-danger" type="submit">删除这一节</button>
+</form>
+
+{{ rename_options|json_script:"lib-rename-options" }}
+{% endblock %}

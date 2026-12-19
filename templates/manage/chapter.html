@@ -1,0 +1,61 @@
+{% extends "manage/base_manage.html" %}
+{% block title %}{{ chapter.title }} · 小节 · 管理后台{% endblock %}
+{% block page_title %}<span class="lib-title-inline" data-lib-rename data-lib-rename-url="{% url 'notebook:manage_chapter_rename' chapter.pk %}" data-rename-kind="text" data-rename-value="{{ chapter.title }}" title="双击改名">{{ chapter.title }}</span>{% endblock %}
+{% block back_href %}{% url 'notebook:manage_version' chapter.subject_id chapter.grade chapter.version %}{% endblock %}
+
+{% block content %}
+<p class="lib-crumb">{{ chapter.subject.name }} · {{ chapter.grade }} · {{ version_label }} · 双击上方标题可改名</p>
+
+<div class="lib-bar">
+  {% if rows %}
+    <form class="lib-inline" method="post" action="{% url 'notebook:manage_sections_clear' chapter.pk %}"
+          data-confirm="确定删除「{{ chapter.title }}」下创建的全部小节吗？不能恢复。">
+      {% csrf_token %}
+      <button class="lib-clear-btn" type="submit"><svg class="ico"><use href="#i-trash"/></svg>删除所有创建的</button>
+    </form>
+  {% endif %}
+  <button class="lib-add-btn" type="button" data-lib-open="dlg-lib-create" aria-label="创建小节" title="创建小节">
+    <svg class="ico"><use href="#i-plus"/></svg>
+  </button>
+</div>
+
+<div class="lib-rows">
+  {% for r in rows %}
+    {% include "manage/_lib_row.html" %}
+  {% empty %}
+    <div class="empty lib-empty">
+      <svg class="ico"><use href="#i-book"/></svg>
+      <p>这一章还没有小节，点右上角的「＋」加第一节，点进去就能录入知识内容</p>
+    </div>
+  {% endfor %}
+</div>
+
+<details class="mg-fold mg-add lib-chapter-content"{% if not rows %} open{% endif %}>
+  <summary class="btn btn-sm">整章内容：简介 · 知识点讲解 · 随堂练习 · 视频讲解</summary>
+  <form class="mg-form lib-card" method="post" action="{% url 'notebook:manage_chapter_save' %}">
+    {% csrf_token %}
+    {% include "manage/_chapter_fields.html" with chapter=chapter %}
+    <button class="btn btn-primary btn-sm" type="submit">保存章节内容</button>
+  </form>
+</details>
+
+<div class="dialog" id="dlg-lib-create" hidden>
+  <div class="dialog-card">
+    <h3 class="dialog-title">创建小节</h3>
+    <p class="dialog-hint" style="margin-top:2px;">先起个小节名字，建好后点进去录入讲解、随堂练习和视频讲解</p>
+    <form method="post" action="{% url 'notebook:manage_section_create' chapter.pk %}">
+      {% csrf_token %}
+      <div class="field lib-dialog-field">
+        <label for="lib-section-title">小节名称</label>
+        <input class="input" id="lib-section-title" type="text" name="title" maxlength="60" required placeholder="比如：1.1 分数乘整数" autocomplete="off">
+      </div>
+      <div class="dialog-actions">
+        <button class="btn btn-ghost" type="button" data-close>取消</button>
+        <button class="btn btn-primary" type="submit">创建小节</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+{{ rename_options|json_script:"lib-rename-options" }}
+{% endblock %}

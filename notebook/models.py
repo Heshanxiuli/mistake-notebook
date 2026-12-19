@@ -324,6 +324,60 @@ class Section(models.Model):
         return len(self.exercises or [])
 
 
+class GradeNode(models.Model):
+    """资料录入里手动建出来的年级：还没往里加章节时，也在年级列表里占一行。
+
+    章节本身还是按「科目 + 年级 + 版本」的字符串归档，这张表只记「这个年级建过」，
+    方便管理员先建年级、再一层层往里加版本和章节。
+    """
+
+    subject = models.ForeignKey(
+        Subject,
+        verbose_name="科目",
+        on_delete=models.CASCADE,
+        related_name="grade_nodes",
+    )
+    grade = models.CharField("年级", max_length=20, choices=GRADE_CHOICES)
+    created_at = models.DateTimeField("创建时间", auto_now_add=True)
+
+    class Meta:
+        verbose_name = "资料年级"
+        verbose_name_plural = "资料年级"
+        ordering = ["id"]
+        constraints = [
+            models.UniqueConstraint(fields=["subject", "grade"], name="uniq_grade_node_per_subject")
+        ]
+
+    def __str__(self):
+        return f"{self.subject} · {self.grade}"
+
+
+class VersionNode(models.Model):
+    """年级下手动建出来的教材版本。人教版是默认版本，每个年级都自带，不用建。"""
+
+    grade_node = models.ForeignKey(
+        GradeNode,
+        verbose_name="所属年级",
+        on_delete=models.CASCADE,
+        related_name="version_nodes",
+    )
+    version = models.CharField("教材版本", max_length=12, choices=VERSION_CHOICES, default="renjiao")
+    created_at = models.DateTimeField("创建时间", auto_now_add=True)
+
+    class Meta:
+        verbose_name = "资料版本"
+        verbose_name_plural = "资料版本"
+        ordering = ["id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["grade_node", "version"], name="uniq_version_node_per_grade"
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.grade_node} · {self.get_version_display()}"
+
+
 class Paper(models.Model):
     """错题卷：把若干错题「试卷重组」成一张可打印/导出的卷子。"""
 

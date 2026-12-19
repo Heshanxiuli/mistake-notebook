@@ -1,0 +1,56 @@
+{% extends "manage/base_manage.html" %}
+{% block title %}{{ version_label }} · 章节 · 管理后台{% endblock %}
+{% block page_title %}{{ version_label }} · 章节{% endblock %}
+{% block back_href %}{% url 'notebook:manage_grade' subject.pk grade %}{% endblock %}
+
+{% block content %}
+<p class="mg-hint mg-lead">{{ subject.name }} · {{ grade }} · {{ version_label }}。点章节进去管理小节，右上角「＋」新建章节，双击名字可以改名</p>
+
+<div class="lib-bar">
+  {% if rows %}
+    <form class="lib-inline" method="post" action="{% url 'notebook:manage_chapters_clear' subject.pk %}"
+          data-confirm="确定删除「{{ version_label }}」下创建的全部章节吗？章节里的小节会一起删掉，不能恢复。">
+      {% csrf_token %}
+      <input type="hidden" name="grade" value="{{ grade }}">
+      <input type="hidden" name="version" value="{{ version }}">
+      <button class="lib-clear-btn" type="submit"><svg class="ico"><use href="#i-trash"/></svg>删除所有创建的</button>
+    </form>
+  {% endif %}
+  <button class="lib-add-btn" type="button" data-lib-open="dlg-lib-create" aria-label="创建章节" title="创建章节">
+    <svg class="ico"><use href="#i-plus"/></svg>
+  </button>
+</div>
+
+<div class="lib-rows">
+  {% for r in rows %}
+    {% include "manage/_lib_row.html" %}
+  {% empty %}
+    <div class="empty lib-empty">
+      <svg class="ico"><use href="#i-book"/></svg>
+      <p>这个版本还没有章节，点右上角的「＋」建第一章吧</p>
+    </div>
+  {% endfor %}
+</div>
+
+<div class="dialog" id="dlg-lib-create" hidden>
+  <div class="dialog-card">
+    <h3 class="dialog-title">创建章节</h3>
+    <p class="dialog-hint" style="margin-top:2px;">先起个章节名字，建好后点进去可以继续加小节、录整章讲解</p>
+    <form method="post" action="{% url 'notebook:manage_chapter_create' subject.pk %}">
+      {% csrf_token %}
+      <input type="hidden" name="grade" value="{{ grade }}">
+      <input type="hidden" name="version" value="{{ version }}">
+      <div class="field lib-dialog-field">
+        <label for="lib-chapter-title">章节名称</label>
+        <input class="input" id="lib-chapter-title" type="text" name="title" maxlength="60" required placeholder="比如：第一单元 分数乘法" autocomplete="off">
+      </div>
+      <div class="dialog-actions">
+        <button class="btn btn-ghost" type="button" data-close>取消</button>
+        <button class="btn btn-primary" type="submit">创建章节</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+{{ rename_options|json_script:"lib-rename-options" }}
+{% endblock %}

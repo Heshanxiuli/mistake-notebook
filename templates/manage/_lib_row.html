@@ -1,0 +1,17 @@
+{% comment %}资料录入逐层列表的一长条：最左单个删除，中间名字（双击改名）+ 副标题，右侧箭头点进下一层{% endcomment %}
+<div class="lib-row">
+  <form class="lib-del" method="post" action="{{ r.delete_action }}" data-confirm="{{ r.delete_confirm }}">
+    {% csrf_token %}
+    {% for key, value in r.delete_payload.items %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endfor %}
+    <button class="lib-del-btn" type="submit" aria-label="删除{{ r.title }}" title="删除{{ r.title }}">
+      <svg class="ico"><use href="#i-trash"/></svg>
+    </button>
+  </form>
+  <div class="lib-main" data-href="{{ r.href }}" role="link" tabindex="0">
+    <span class="lib-text">
+      <span class="lib-title" data-lib-rename data-lib-rename-url="{{ r.rename_action }}" data-rename-kind="{{ r.rename_kind }}" data-rename-value="{{ r.rename_value }}" data-rename-extra="{{ r.rename_extra }}" title="双击改名">{{ r.title }}</span>
+      <span class="lib-sub">{{ r.meta }}</span>
+    </span>
+    <span class="row-go"><svg class="ico"><use href="#i-next"/></svg></span>
+  </div>
+</div>

@@ -19,7 +19,7 @@ import uuid
 from datetime import datetime, time, timedelta
 from functools import lru_cache, wraps
 from io import BytesIO
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 from django.conf import settings
 from django.contrib import messages
@@ -62,6 +62,7 @@ from .models import (
     DocTrace,
     Document,
     Folder,
+    GradeNode,
     KnowledgeTag,
     Mistake,
     MistakeShot,
@@ -69,6 +70,7 @@ from .models import (
     Profile,
     Section,
     Subject,
+    VersionNode,
     grade_stage,
 )
 
@@ -407,6 +409,7 @@ def mistake_capture_upload(request):
         for old in kept:
             default_storage.delete(f"crops/{old}.png")
         kept = [key]
+        request.session.pop("pending_ai_stem", None)
     request.session["pending_crops"] = kept
     return JsonResponse(
         {"ok": True, "key": key, "url": reverse("notebook:mistake_crop_photo", args=[key])}
@@ -506,7 +509,7 @@ def _enhance_image(
 
     返回 (图片, 实际转了几度)。
     """
-    from PIL import Image, ImageEnhance, ImageFilter
+    from PIL import Image, ImageEnhance, ImageFilter, ImageOps
 
     image = Image.open(BytesIO(raw))
     image.load()
@@ -517,6 +520,28 @@ def _enhance_image(
         target = angle if abs(angle) >= 0.2 else _estimate_skew(image)
         image, used_angle = _rotate_image(image, target)
 
+    # 新算法（notebook/imaging.py，需要 numpy + opencv-python-headless）：
+    # 纸面白平衡 → 压黑提白 → 局部对比 → 放大 → 锐化；没装依赖就退回下面纯 Pillow 的老路
+    try:
+        from . import imaging as _imaging
+    except Exception:
+        _imaging = None
+    has_cv = bool(_imaging and _imaging.available())
+
+    if has_cv and not drop_ink and (
+        sharpen or scale != 1 or contrast != 1.0 or brightness != 1.0
+    ):
+        return _imaging.enhance_hd(image, scale=scale or 1.0), used_angle
+
+    if has_cv and drop_ink:
+        cleaned, _ratio = _imaging.erase_handwriting(image)
+        if scale and scale != 1:
+            cleaned = cleaned.resize(
+                (max(1, int(cleaned.width * scale)), max(1, int(cleaned.height * scale))),
+                Image.LANCZOS,
+            )
+        return cleaned, used_angle
+
     if drop_ink:
         # 饱和度高的像素基本是红笔 / 蓝笔 / 荧光笔，直接刷成纸白，黑色印刷字留着
         hsv = image.convert("HSV")
@@ -524,6 +549,8 @@ def _enhance_image(
         mask = saturation.point(lambda value: 255 if value > 70 else 0)
         mask = mask.filter(ImageFilter.MaxFilter(3))
         image = Image.composite(Image.new("RGB", image.size, "#ffffff"), image, mask)
+        # 剩下的纸面再拉一下对比度，让底子白一点
+        image = ImageOps.autocontrast(image.convert("L"), cutoff=1).convert("RGB")
 
     if brightness != 1.0:
         image = ImageEnhance.Brightness(image).enhance(brightness)
@@ -538,6 +565,30 @@ def _enhance_image(
         for _ in range(min(int(sharpen), 2)):
             image = image.filter(ImageFilter.UnsharpMask(radius=1.6, percent=160, threshold=2))
     return image, used_angle
+
+
+def _erase_handwriting_image(image):
+    """「去除手写」的成像：优先走 imaging.erase_handwriting（彩笔 + 大字黑笔 + 白底黑字），
+    没装 numpy / opencv 就只做纯 Pillow 的彩色笔迹擦除 + 拉白对比。
+
+    返回 (图片, 自动擦除比例, engine)；engine 为 "cv" 表示走完整算法，"pil" 表示降级基础擦除。
+    """
+    try:
+        from . import imaging as _imaging
+    except Exception:
+        _imaging = None
+    if _imaging and _imaging.available():
+        cleaned, ratio = _imaging.erase_handwriting(image)
+        return cleaned, ratio, "cv"
+
+    from PIL import Image, ImageFilter, ImageOps
+
+    hsv = image.convert("HSV")
+    saturation = hsv.split()[1]
+    mask = saturation.point(lambda value: 255 if value > 70 else 0).filter(ImageFilter.MaxFilter(3))
+    cleaned = Image.composite(Image.new("RGB", image.size, "#ffffff"), image, mask)
+    cleaned = ImageOps.autocontrast(cleaned.convert("L"), cutoff=1).convert("RGB")
+    return cleaned, 0.0, "pil"
 
 
 def _decode_data_url(raw):
@@ -613,10 +664,77 @@ def mistake_enhance(request, key):
 
 @login_required
 @require_POST
+@login_required
+@require_POST
 def mistake_enhance_hd(request, key):
-    """清晰图片页的「智能高清」：自动摆正 + 提亮 + 放大 + 锐化，处理好的图还给前端贴回画布。
+    """清晰图片页的「智能高清」：自动摆正 + 纸面白平衡 + 压黑提白 + 放大 + 锐化，
+    处理好的图还给前端贴回画布。
 
     优先处理前端传来的当前画面（可能已经手涂 / 裁剪 / 左转过）；没带就用裁剪原图。
+    POST 里带 mode=original 时走「保持原图」的轻度美化：只做纸面白平衡，不摆正、不放大、
+    手写和红笔原样保留。
+    """
+    if not _CROP_KEY_RE.match(key):
+        raise Http404("图片不存在")
+    raw = _decode_data_url(request.POST.get("image"))
+    if not raw:
+        path = f"crops/{key}.png"
+        if not default_storage.exists(path):
+            return JsonResponse(
+                {"ok": False, "error": "题目图片已经不在了，退回去重新拍一张"}, status=400
+            )
+        with default_storage.open(path, "rb") as fh:
+            raw = fh.read()
+    mode = (request.POST.get("mode") or "hd").strip()
+    engine = "pil"
+    try:
+        from PIL import Image
+
+        if mode == "original":
+            # 「保持原图」：不动排版、不摆正，只把灰暗的纸面提亮成白色
+            image = Image.open(BytesIO(raw))
+            image.load()
+            image = image.convert("RGB")
+            try:
+                from . import imaging as _imaging
+
+                if _imaging.available():
+                    image = _imaging.enhance_original(image)
+                    engine = "cv"
+            except Exception:
+                pass
+            used_angle = 0.0
+        else:
+            try:
+                from . import imaging as _imaging
+
+                if _imaging and _imaging.available():
+                    engine = "cv"
+            except Exception:
+                pass
+            image, used_angle = _enhance_image(
+                raw, brightness=1.06, contrast=1.5, sharpen=1, drop_ink=0, scale=1.5, deskew=1
+            )
+        buffer = BytesIO()
+        # 清晰图片页要返回给画布继续编辑：q95 + 4:4:4 不抽色度，避免二次压缩把题干压糊
+        image.save(buffer, format="JPEG", quality=95, subsampling=0)
+    except Exception:
+        return JsonResponse(
+            {"ok": False, "error": "这张图处理不了（可能格式有问题），换一张试试"}, status=400
+        )
+    data_url = "data:image/jpeg;base64," + base64.b64encode(buffer.getvalue()).decode("ascii")
+    return JsonResponse(
+        {"ok": True, "image": data_url, "angle": round(used_angle, 1), "engine": engine}
+    )
+
+
+@login_required
+@require_POST
+def mistake_enhance_erase(request, key):
+    """清晰图片页的「去除手写」：把当前画面交给后端，自动擦掉彩色笔迹和明显的手写黑笔，
+    压成白底黑字的扫描件还回前端；漏掉的还能接着用白笔手涂。
+
+    只把处理结果还给前端，不覆盖裁剪图，也不建错题。
     """
     if not _CROP_KEY_RE.match(key):
         raise Http404("图片不存在")
@@ -630,17 +748,21 @@ def mistake_enhance_hd(request, key):
         with default_storage.open(path, "rb") as fh:
             raw = fh.read()
     try:
-        image, used_angle = _enhance_image(
-            raw, brightness=1.06, contrast=1.5, sharpen=1, drop_ink=0, scale=1.5, deskew=1
-        )
+        from PIL import Image
+
+        image = Image.open(BytesIO(raw))
+        image.load()
+        image = image.convert("RGB")
+        cleaned, ratio, engine = _erase_handwriting_image(image)
         buffer = BytesIO()
-        image.save(buffer, format="JPEG", quality=88)
+        cleaned.save(buffer, format="JPEG", quality=95, subsampling=0)
     except Exception:
         return JsonResponse(
             {"ok": False, "error": "这张图处理不了（可能格式有问题），换一张试试"}, status=400
         )
     data_url = "data:image/jpeg;base64," + base64.b64encode(buffer.getvalue()).decode("ascii")
-    return JsonResponse({"ok": True, "image": data_url, "angle": round(used_angle, 1)})
+    percent = int(round(max(0.0, min(1.0, float(ratio))) * 100))
+    return JsonResponse({"ok": True, "image": data_url, "erased": percent, "engine": engine})
 
 
 @login_required
@@ -679,6 +801,11 @@ def mistake_create(request):
             mistake.status = status or "vague"
             # 从资料练习点「加入错题」进来才会带上这个标记，拍照/手写录入不算
             mistake.from_library = request.POST.get("from_library") == "1"
+            # 拍照录入时表单里没有题干框：若刚才用视觉大模型认出了题干，就顺手存进这道题
+            if not (mistake.stem or "").strip():
+                ai_stem = (request.session.pop("pending_ai_stem", "") or "").strip()
+                if ai_stem:
+                    mistake.stem = ai_stem
             if not mistake.title:
                 mistake.title = (mistake.stem or "拍照录入的错题")[:80]
 
@@ -734,6 +861,7 @@ def mistake_create(request):
                 except OSError:
                     pass  # 图片正被预览读着，删不掉也不影响（下次上传会再清）
             request.session["pending_crops"] = []
+            request.session.pop("pending_ai_stem", None)
             crops = []
             all_crops = []
         else:
@@ -813,10 +941,19 @@ def mistake_ai_answer(request):
 
     from .ai_answers import PendingQuestion, answer_text, generate_for
 
+    request.session.pop("pending_ai_stem", None)
     question = PendingQuestion(subject, raw, answer=(request.POST.get("answer") or "").strip())
     result = generate_for(question)
+    new_stem = (result.get("stem") or "").strip()
+    if new_stem:
+        request.session["pending_ai_stem"] = new_stem[:2000]
     return JsonResponse(
-        {"ok": True, "text": answer_text(result), "engine": result.get("engine", "")}
+        {
+            "ok": True,
+            "text": answer_text(result),
+            "engine": result.get("engine", ""),
+            "stem": new_stem,
+        }
     )
 
 
@@ -2232,12 +2369,6 @@ def _manage_library_url():
     return reverse("notebook:manage_library")
 
 
-def _manage_subject_url(subject_id, anchor=""):
-    """某个学科的资料维护页，可带章节锚点回到刚操作的章节。"""
-    url = reverse("notebook:manage_subject", args=[subject_id])
-    return f"{url}#{anchor}" if anchor else url
-
-
 def _parse_exercises(raw):
     """把「每行一题：题干 | 答案 | 解析」解析成 exercises JSON 列表。"""
     rows = []
@@ -2844,28 +2975,283 @@ def manage_library(request):
     )
 
 
-def _manage_subject_node(subject):
-    """从整棵资料树里取某个学科的那一支。"""
-    for node in _build_library_tree():
-        if node["subject"].pk == subject.pk:
-            return node
-    return {"subject": subject, "grades": [], "chapter_count": 0}
+def _lib_rename_options():
+    """双击标题改名时，年级 / 版本用下拉选（都是固定选项），章节 / 小节用文本框。"""
+    return {
+        "grade": [[code, label] for code, label in GRADE_CHOICES],
+        "version": [[code, label] for code, label in VERSION_CHOICES],
+    }
+
+
+def _lib_row(
+    title,
+    meta,
+    href,
+    delete_action,
+    delete_payload,
+    delete_confirm,
+    rename_action,
+    rename_value,
+    rename_kind="text",
+    rename_extra=None,
+):
+    """资料录入逐层列表里的一行长条：左单个删除、中间名字+副标题、右箭头。"""
+    return {
+        "title": title,
+        "meta": meta,
+        "href": href,
+        "delete_action": delete_action,
+        "delete_payload": delete_payload,
+        "delete_confirm": delete_confirm,
+        "rename_action": rename_action,
+        "rename_kind": rename_kind,
+        "rename_value": rename_value,
+        "rename_extra": urlencode(rename_extra or {}),
+    }
+
+
+def _subject_grade_names(subject):
+    """某学科下出现过的年级：手动建过的年级节点 + 章节里用过的年级。"""
+    grades = set(GradeNode.objects.filter(subject=subject).values_list("grade", flat=True))
+    grades |= set(Chapter.objects.filter(subject=subject).values_list("grade", flat=True))
+    grade_order = {g: i for i, (g, _) in enumerate(GRADE_CHOICES)}
+    return sorted(grades, key=lambda g: (grade_order.get(g, 99), g))
+
+
+def _grade_version_codes(subject, grade):
+    """某年级下的教材版本：人教版默认就有，再加上手动建过 / 章节里用过的其他版本。"""
+    codes = {"renjiao"}
+    codes |= set(
+        Chapter.objects.filter(subject=subject, grade=grade).values_list("version", flat=True)
+    )
+    node = GradeNode.objects.filter(subject=subject, grade=grade).first()
+    if node:
+        codes |= set(node.version_nodes.values_list("version", flat=True))
+    version_order = {c: i for i, (c, _) in enumerate(VERSION_CHOICES)}
+    return sorted(codes, key=lambda c: (version_order.get(c, 99), c))
+
+
+def _delete_grade_data(subject, grade):
+    """删掉某学科某年级下的全部章节（连带小节）和建过的年级 / 版本节点。"""
+    chapters = Chapter.objects.filter(subject=subject, grade=grade)
+    count = chapters.count()
+    chapters.delete()
+    GradeNode.objects.filter(subject=subject, grade=grade).delete()
+    return count
+
+
+def _delete_version_data(subject, grade, version):
+    """删掉某年级某版本下的全部章节（连带小节）和建过的版本节点，年级节点保留。"""
+    chapters = Chapter.objects.filter(subject=subject, grade=grade, version=version)
+    count = chapters.count()
+    chapters.delete()
+    node = GradeNode.objects.filter(subject=subject, grade=grade).first()
+    if node:
+        node.version_nodes.filter(version=version).delete()
+    return count
 
 
 @login_required
 @manager_required
 def manage_subject(request, pk):
-    """板块 2 详情：某个学科的年级 → 版本 → 章节 → 小节资料维护。"""
+    """板块 2 第一层：某个学科的年级列表（一栏一个年级，点进去看版本）。"""
     subject = get_object_or_404(Subject, pk=pk)
+    chapters = list(Chapter.objects.filter(subject=subject).values_list("grade", "version"))
+    node_versions = {}
+    for node in GradeNode.objects.filter(subject=subject).prefetch_related("version_nodes"):
+        node_versions.setdefault(node.grade, set()).update(
+            v.version for v in node.version_nodes.all()
+        )
+    rows = []
+    for grade in _subject_grade_names(subject):
+        versions = {v for g, v in chapters if g == grade} | node_versions.get(grade, set()) | {"renjiao"}
+        chapter_count = sum(1 for g, _ in chapters if g == grade)
+        rows.append(
+            _lib_row(
+                title=grade,
+                meta=f"{len(versions)} 个版本 · {chapter_count} 章",
+                href=reverse("notebook:manage_grade", args=[subject.pk, grade]),
+                delete_action=reverse("notebook:manage_grade_delete", args=[subject.pk]),
+                delete_payload={"grade": grade},
+                delete_confirm=f"确定删除年级「{grade}」吗？里面的版本、章节、小节会一起删掉。",
+                rename_action=reverse("notebook:manage_grade_rename", args=[subject.pk]),
+                rename_value=grade,
+                rename_kind="grade",
+                rename_extra={"grade": grade},
+            )
+        )
+    existing = set(_subject_grade_names(subject))
+    grade_options = [(g, label) for g, label in GRADE_CHOICES if g not in existing]
     return render(
         request,
         "manage/subject.html",
         {
             "active_tab": "mine",
             "subject": subject,
-            "node": _manage_subject_node(subject),
-            "grade_choices": GRADE_CHOICES,
-            "version_choices": VERSION_CHOICES,
+            "rows": rows,
+            "grade_options": grade_options,
+            "rename_options": _lib_rename_options(),
+        },
+    )
+
+
+@login_required
+@manager_required
+def manage_grade(request, pk, grade):
+    """板块 2 第二层：某个年级的教材版本列表（人教版默认就有，右上角「＋」建其他版本）。"""
+    subject = get_object_or_404(Subject, pk=pk)
+    if grade not in dict(GRADE_CHOICES):
+        raise Http404("没有这个年级")
+    labels = dict(VERSION_CHOICES)
+    chapter_versions = list(
+        Chapter.objects.filter(subject=subject, grade=grade).values_list("version", flat=True)
+    )
+    section_versions = list(
+        Section.objects.filter(chapter__subject=subject, chapter__grade=grade).values_list(
+            "chapter__version", flat=True
+        )
+    )
+    codes = _grade_version_codes(subject, grade)
+    rows = []
+    for code in codes:
+        chapter_count = chapter_versions.count(code)
+        section_count = section_versions.count(code)
+        meta = f"{chapter_count} 章 · {section_count} 小节" if chapter_count else "0 章 · 还没录章节"
+        rows.append(
+            _lib_row(
+                title=labels.get(code, code),
+                meta=meta,
+                href=reverse("notebook:manage_version", args=[subject.pk, grade, code]),
+                delete_action=reverse("notebook:manage_version_delete", args=[subject.pk]),
+                delete_payload={"grade": grade, "version": code},
+                delete_confirm=f"确定删除版本「{labels.get(code, code)}」吗？里面的章节、小节会一起删掉。",
+                rename_action=reverse("notebook:manage_version_rename", args=[subject.pk]),
+                rename_value=code,
+                rename_kind="version",
+                rename_extra={"grade": grade, "version": code},
+            )
+        )
+    version_options = [
+        (code, label) for code, label in VERSION_CHOICES if code != "renjiao" and code not in codes
+    ]
+    return render(
+        request,
+        "manage/grade.html",
+        {
+            "active_tab": "mine",
+            "subject": subject,
+            "grade": grade,
+            "rows": rows,
+            "has_clear": bool(chapter_versions) or len(codes) > 1,
+            "version_options": version_options,
+            "rename_options": _lib_rename_options(),
+        },
+    )
+
+
+@login_required
+@manager_required
+def manage_version(request, pk, grade, version):
+    """板块 2 第三层：某年级某版本下的章节列表（右上角「＋」建章节）。"""
+    subject = get_object_or_404(Subject, pk=pk)
+    labels = dict(VERSION_CHOICES)
+    if grade not in dict(GRADE_CHOICES) or version not in labels:
+        raise Http404("没有这个年级或版本")
+    rows = []
+    chapters = (
+        Chapter.objects.filter(subject=subject, grade=grade, version=version)
+        .prefetch_related("sections")
+        .order_by("sort", "id")
+    )
+    for chapter in chapters:
+        sections = list(chapter.sections.all())
+        kp_count = sum(len(s.paragraphs) for s in sections) or len(chapter.paragraphs)
+        ex_count = sum(s.exercise_count for s in sections) or chapter.exercise_count
+        parts = [f"{len(sections)} 小节" if sections else "还没小节", f"{kp_count} 知识点", f"{ex_count} 练习"]
+        if chapter.video_url:
+            parts.append("有视频")
+        rows.append(
+            _lib_row(
+                title=chapter.title,
+                meta=" · ".join(parts),
+                href=reverse("notebook:manage_chapter", args=[chapter.pk]),
+                delete_action=reverse("notebook:manage_chapter_delete", args=[chapter.pk]),
+                delete_payload={},
+                delete_confirm=f"确定删除章节「{chapter.title}」吗？里面的小节会一起删掉。",
+                rename_action=reverse("notebook:manage_chapter_rename", args=[chapter.pk]),
+                rename_value=chapter.title,
+            )
+        )
+    return render(
+        request,
+        "manage/version.html",
+        {
+            "active_tab": "mine",
+            "subject": subject,
+            "grade": grade,
+            "version": version,
+            "version_label": labels[version],
+            "rows": rows,
+            "rename_options": _lib_rename_options(),
+        },
+    )
+
+
+@login_required
+@manager_required
+def manage_chapter(request, pk):
+    """板块 2 第四层：某章节的小节列表（右上角「＋」建小节）+ 整章内容编辑区。"""
+    chapter = get_object_or_404(Chapter.objects.select_related("subject"), pk=pk)
+    chapter.exercises_text = _exercises_to_text(chapter.exercises)
+    labels = dict(VERSION_CHOICES)
+    rows = []
+    for section in chapter.sections.all().order_by("sort", "id"):
+        meta = f"{len(section.paragraphs)} 讲 · {section.exercise_count} 练"
+        if section.video_url:
+            meta += " · 有视频"
+        rows.append(
+            _lib_row(
+                title=section.title,
+                meta=meta,
+                href=reverse("notebook:manage_section", args=[section.pk]),
+                delete_action=reverse("notebook:manage_section_delete", args=[section.pk]),
+                delete_payload={},
+                delete_confirm=f"确定删除小节「{section.title}」吗？",
+                rename_action=reverse("notebook:manage_section_rename", args=[section.pk]),
+                rename_value=section.title,
+            )
+        )
+    return render(
+        request,
+        "manage/chapter.html",
+        {
+            "active_tab": "mine",
+            "chapter": chapter,
+            "version_label": labels.get(chapter.version, chapter.version),
+            "rows": rows,
+            "rename_options": _lib_rename_options(),
+        },
+    )
+
+
+@login_required
+@manager_required
+def manage_section(request, pk):
+    """板块 2 第五层：某个小节的知识内容录入页（讲解、随堂练习、视频讲解链接）。"""
+    section = get_object_or_404(
+        Section.objects.select_related("chapter", "chapter__subject"), pk=pk
+    )
+    section.exercises_text = _exercises_to_text(section.exercises)
+    chapter = section.chapter
+    return render(
+        request,
+        "manage/section.html",
+        {
+            "active_tab": "mine",
+            "section": section,
+            "chapter": chapter,
+            "version_label": dict(VERSION_CHOICES).get(chapter.version, chapter.version),
+            "rename_options": _lib_rename_options(),
         },
     )
 
@@ -3087,38 +3473,257 @@ def manage_user_delete(request, pk):
     return redirect(_manage_users_url())
 
 
+# ------------------------------------------------ 板块 2：逐层建 / 改名 / 单删 / 清空
+def _lib_grade_redirect(subject, grade):
+    """年级页的地址，年级不合法就退回学科页。"""
+    if grade in dict(GRADE_CHOICES):
+        return reverse("notebook:manage_grade", args=[subject.pk, grade])
+    return reverse("notebook:manage_subject", args=[subject.pk])
+
+
+def _lib_version_redirect(subject, grade, version):
+    """版本页（章节列表）的地址，年级 / 版本不合法就退回学科页。"""
+    if grade in dict(GRADE_CHOICES) and version in dict(VERSION_CHOICES):
+        return reverse("notebook:manage_version", args=[subject.pk, grade, version])
+    return reverse("notebook:manage_subject", args=[subject.pk])
+
+
+@login_required
+@manager_required
+@require_POST
+def manage_grade_create(request, pk):
+    """学科页右上角「＋」：新建一个年级。"""
+    subject = get_object_or_404(Subject, pk=pk)
+    grade = (request.POST.get("grade") or "").strip()
+    if grade not in dict(GRADE_CHOICES):
+        messages.error(request, "年级要从列表里选（比如 六年级上学期）")
+        return redirect("notebook:manage_subject", pk=subject.pk)
+    exists = (
+        GradeNode.objects.filter(subject=subject, grade=grade).exists()
+        or Chapter.objects.filter(subject=subject, grade=grade).exists()
+    )
+    if exists:
+        messages.warning(request, f"「{subject.name}」下已经有「{grade}」了")
+    else:
+        GradeNode.objects.create(subject=subject, grade=grade)
+        messages.success(request, f"已创建年级「{grade}」，点进去添加版本和章节吧")
+    return redirect("notebook:manage_subject", pk=subject.pk)
+
+
+@login_required
+@manager_required
+@require_POST
+def manage_grade_rename(request, pk):
+    """双击年级名字改名（前端 fetch 调用，回 JSON）。"""
+    subject = get_object_or_404(Subject, pk=pk)
+    old = (request.POST.get("grade") or "").strip()
+    new = (request.POST.get("name") or "").strip()
+    if old not in dict(GRADE_CHOICES):
+        return JsonResponse({"ok": False, "error": "没有找到要改名的年级"}, status=400)
+    if new not in dict(GRADE_CHOICES):
+        return JsonResponse({"ok": False, "error": "年级要从列表里选（比如 六年级下学期）"}, status=400)
+    url = reverse("notebook:manage_grade", args=[subject.pk, new])
+    if new == old:
+        return JsonResponse({"ok": True, "name": new, "url": url})
+    exists = (
+        GradeNode.objects.filter(subject=subject, grade=new).exists()
+        or Chapter.objects.filter(subject=subject, grade=new).exists()
+    )
+    if exists:
+        return JsonResponse({"ok": False, "error": f"「{subject.name}」下已经有「{new}」了"}, status=400)
+    Chapter.objects.filter(subject=subject, grade=old).update(grade=new)
+    GradeNode.objects.filter(subject=subject, grade=old).update(grade=new)
+    return JsonResponse({"ok": True, "name": new, "url": url})
+
+
+@login_required
+@manager_required
+@require_POST
+def manage_grade_delete(request, pk):
+    """年级长条最左边的单个删除：删掉这个年级下的全部内容。"""
+    subject = get_object_or_404(Subject, pk=pk)
+    grade = (request.POST.get("grade") or "").strip()
+    if not grade:
+        messages.error(request, "没有指定要删除的年级")
+        return redirect("notebook:manage_subject", pk=subject.pk)
+    count = _delete_grade_data(subject, grade)
+    tail = f"，连同 {count} 章一起删掉" if count else ""
+    messages.success(request, f"已删除年级「{grade}」{tail}")
+    return redirect("notebook:manage_subject", pk=subject.pk)
+
+
+@login_required
+@manager_required
+@require_POST
+def manage_grades_clear(request, pk):
+    """学科页左上角「删除所有创建的」：把学科下建过的年级和资料全清掉。"""
+    subject = get_object_or_404(Subject, pk=pk)
+    count = Chapter.objects.filter(subject=subject).count()
+    Chapter.objects.filter(subject=subject).delete()
+    GradeNode.objects.filter(subject=subject).delete()
+    tail = f"（共 {count} 章）" if count else ""
+    messages.success(request, f"已删除「{subject.name}」下创建的全部年级资料{tail}")
+    return redirect("notebook:manage_subject", pk=subject.pk)
+
+
+@login_required
+@manager_required
+@require_POST
+def manage_version_create(request, pk):
+    """年级页右上角「＋」：新建一个教材版本（人教版默认就有，不用建）。"""
+    subject = get_object_or_404(Subject, pk=pk)
+    grade = (request.POST.get("grade") or "").strip()
+    version = (request.POST.get("version") or "").strip()
+    labels = dict(VERSION_CHOICES)
+    back = _lib_grade_redirect(subject, grade)
+    if grade not in dict(GRADE_CHOICES):
+        messages.error(request, "没有找到要添加版本的年级")
+        return redirect("notebook:manage_subject", pk=subject.pk)
+    if version not in labels or version == "renjiao":
+        messages.error(request, "版本要从列表里选（人教版默认就有，不用创建）")
+        return redirect(back)
+    node, _ = GradeNode.objects.get_or_create(subject=subject, grade=grade)
+    exists = (
+        VersionNode.objects.filter(grade_node=node, version=version).exists()
+        or Chapter.objects.filter(subject=subject, grade=grade, version=version).exists()
+    )
+    if exists:
+        messages.warning(request, f"「{grade}」下已经有「{labels[version]}」了")
+    else:
+        VersionNode.objects.create(grade_node=node, version=version)
+        messages.success(request, f"已给「{grade}」创建版本「{labels[version]}」，点进去添加章节吧")
+    return redirect(back)
+
+
+@login_required
+@manager_required
+@require_POST
+def manage_version_rename(request, pk):
+    """双击版本名字改名：换成列表里的另一个版本（前端 fetch 调用，回 JSON）。"""
+    subject = get_object_or_404(Subject, pk=pk)
+    grade = (request.POST.get("grade") or "").strip()
+    old = (request.POST.get("version") or "").strip()
+    new = (request.POST.get("name") or "").strip()
+    labels = dict(VERSION_CHOICES)
+    back = _lib_grade_redirect(subject, grade)
+    if grade not in dict(GRADE_CHOICES) or old not in labels:
+        return JsonResponse({"ok": False, "error": "没有找到要改名的版本"}, status=400)
+    if new not in labels:
+        return JsonResponse({"ok": False, "error": "版本要从列表里选（人教版、北师大版、苏教版……）"}, status=400)
+    if new == old:
+        return JsonResponse({"ok": True, "name": labels[new], "url": back})
+    if new == "renjiao":
+        return JsonResponse({"ok": False, "error": "「人教版」是默认版本，每个年级都自带，不用改过去"}, status=400)
+    node = GradeNode.objects.filter(subject=subject, grade=grade).first()
+    exists = Chapter.objects.filter(subject=subject, grade=grade, version=new).exists()
+    if not exists and node:
+        exists = VersionNode.objects.filter(grade_node=node, version=new).exists()
+    if exists:
+        return JsonResponse({"ok": False, "error": f"「{grade}」下已经有「{labels[new]}」了"}, status=400)
+    Chapter.objects.filter(subject=subject, grade=grade, version=old).update(version=new)
+    if node:
+        node.version_nodes.filter(version=old).update(version=new)
+    return JsonResponse({"ok": True, "name": labels[new], "url": back})
+
+
+@login_required
+@manager_required
+@require_POST
+def manage_version_delete(request, pk):
+    """版本长条最左边的单个删除：删掉这个版本下的全部章节，年级保留。"""
+    subject = get_object_or_404(Subject, pk=pk)
+    grade = (request.POST.get("grade") or "").strip()
+    version = (request.POST.get("version") or "").strip()
+    labels = dict(VERSION_CHOICES)
+    if grade not in dict(GRADE_CHOICES):
+        messages.error(request, "没有找到要删除的版本")
+        return redirect("notebook:manage_subject", pk=subject.pk)
+    count = _delete_version_data(subject, grade, version)
+    tail = f"，连同 {count} 章一起删掉" if count else ""
+    messages.success(request, f"已删除版本「{labels.get(version, version)}」{tail}")
+    return redirect("notebook:manage_grade", pk=subject.pk, grade=grade)
+
+
+@login_required
+@manager_required
+@require_POST
+def manage_versions_clear(request, pk):
+    """年级页左上角「删除所有创建的」：清掉这个年级下所有版本和章节，年级本身留着。"""
+    subject = get_object_or_404(Subject, pk=pk)
+    grade = (request.POST.get("grade") or "").strip()
+    if grade not in dict(GRADE_CHOICES):
+        messages.error(request, "没有找到要清空的年级")
+        return redirect("notebook:manage_subject", pk=subject.pk)
+    count = Chapter.objects.filter(subject=subject, grade=grade).count()
+    Chapter.objects.filter(subject=subject, grade=grade).delete()
+    node = GradeNode.objects.filter(subject=subject, grade=grade).first()
+    if node:
+        node.version_nodes.all().delete()
+    tail = f"（共 {count} 章）" if count else ""
+    messages.success(request, f"已删除「{grade}」下创建的全部版本资料{tail}")
+    return redirect("notebook:manage_grade", pk=subject.pk, grade=grade)
+
+
+@login_required
+@manager_required
+@require_POST
+def manage_chapter_create(request, pk):
+    """版本页右上角「＋」：新建一个章节（只要名字，内容进去再录）。"""
+    subject = get_object_or_404(Subject, pk=pk)
+    grade = (request.POST.get("grade") or "").strip()
+    version = (request.POST.get("version") or "").strip()
+    title = (request.POST.get("title") or "").strip()[:60]
+    labels = dict(VERSION_CHOICES)
+    if grade not in dict(GRADE_CHOICES) or version not in labels:
+        messages.error(request, "没有找到所属的年级或版本")
+        return redirect("notebook:manage_subject", pk=subject.pk)
+    back = reverse("notebook:manage_version", args=[subject.pk, grade, version])
+    if not title:
+        messages.error(request, "章节名称不能为空")
+        return redirect(back)
+    if Chapter.objects.filter(subject=subject, grade=grade, version=version, title=title).exists():
+        messages.error(request, f"「{labels[version]}」下已经有同名章节「{title}」了")
+        return redirect(back)
+    Chapter.objects.create(subject=subject, grade=grade, version=version, title=title, content="")
+    messages.success(request, f"已创建章节「{title}」，点进去添加小节或录入整章内容吧")
+    return redirect(back)
+
+
 @login_required
 @manager_required
 @require_POST
 def manage_chapter_save(request):
-    """板块 2：新增 / 编辑章节资料（简介、知识点讲解、随堂练习、视频讲解链接）。"""
+    """板块 2：保存章节内容（简介、知识点讲解、随堂练习、视频讲解链接）。"""
     chapter_id = (request.POST.get("chapter_id") or "").strip()
     chapter = get_object_or_404(Chapter, pk=chapter_id) if chapter_id.isdigit() else None
     if chapter:
         subject = chapter.subject
+        back = reverse("notebook:manage_chapter", args=[chapter.pk])
     else:
         try:
             subject = Subject.objects.get(pk=int(request.POST.get("subject") or 0))
         except (ValueError, Subject.DoesNotExist):
             messages.error(request, "请选择所属科目")
             return redirect(_manage_library_url())
-    anchor = f"lib-c{chapter.pk}" if chapter else ""
+        back = reverse("notebook:manage_subject", args=[subject.pk])
     title = (request.POST.get("title") or "").strip()[:60]
+    if chapter and not title:
+        title = chapter.title
     if not title:
         messages.error(request, "章节名称不能为空")
-        return redirect(_manage_subject_url(subject.pk, anchor))
+        return redirect(back)
     grade = request.POST.get("grade") or (chapter.grade if chapter else GRADE_CHOICES[0][0])
     if grade not in dict(GRADE_CHOICES):
         messages.error(request, "请选择有效的年级")
-        return redirect(_manage_subject_url(subject.pk, anchor))
+        return redirect(back)
     version = request.POST.get("version") or (chapter.version if chapter else "renjiao")
     if version not in dict(VERSION_CHOICES):
         messages.error(request, "请选择有效的教材版本")
-        return redirect(_manage_subject_url(subject.pk, anchor))
+        return redirect(back)
     video_url = _clean_video_url(request.POST.get("video_url"))
     if video_url is None:
         messages.error(request, "视频讲解链接要以 http:// 或 https:// 开头")
-        return redirect(_manage_subject_url(subject.pk, anchor))
+        return redirect(back)
     dup = Chapter.objects.filter(subject=subject, version=version, grade=grade, title=title)
     if chapter:
         dup = dup.exclude(pk=chapter.pk)
@@ -3127,7 +3732,7 @@ def manage_chapter_save(request):
             request,
             f"「{grade} · {dict(VERSION_CHOICES)[version]}」下已经有同名章节「{title}」了",
         )
-        return redirect(_manage_subject_url(subject.pk, anchor))
+        return redirect(back)
     sort_raw = (request.POST.get("sort") or "").strip()
     sort = int(sort_raw) if sort_raw.isdigit() else (chapter.sort if chapter else 0)
     fields = {
@@ -3144,36 +3749,95 @@ def manage_chapter_save(request):
         for key, value in fields.items():
             setattr(chapter, key, value)
         chapter.save()
-        messages.success(request, f"章节「{title}」已更新")
-        anchor = f"lib-c{chapter.pk}"
-    else:
-        chapter = Chapter.objects.create(subject=subject, **fields)
-        messages.success(request, f"已添加章节「{title}」，可以在章节里继续添加小节")
-    return redirect(_manage_subject_url(subject.pk, anchor))
+        messages.success(request, f"章节「{title}」的内容已保存")
+        return redirect("notebook:manage_chapter", pk=chapter.pk)
+    chapter = Chapter.objects.create(subject=subject, **fields)
+    messages.success(request, f"已添加章节「{title}」，可以在章节里继续添加小节")
+    return redirect("notebook:manage_version", pk=subject.pk, grade=grade, version=version)
+
+
+@login_required
+@manager_required
+@require_POST
+def manage_chapter_rename(request, pk):
+    """双击章节名字改名（前端 fetch 调用，回 JSON）。"""
+    chapter = get_object_or_404(Chapter.objects.select_related("subject"), pk=pk)
+    name = (request.POST.get("name") or "").strip()[:60]
+    if not name:
+        return JsonResponse({"ok": False, "error": "章节名称不能为空"}, status=400)
+    dup = Chapter.objects.filter(
+        subject=chapter.subject, grade=chapter.grade, version=chapter.version, title=name
+    ).exclude(pk=chapter.pk)
+    if dup.exists():
+        return JsonResponse({"ok": False, "error": f"这个版本下已经有同名章节「{name}」了"}, status=400)
+    chapter.title = name
+    chapter.save(update_fields=["title"])
+    return JsonResponse({"ok": True, "name": chapter.title})
 
 
 @login_required
 @manager_required
 @require_POST
 def manage_chapter_delete(request, pk):
-    """板块 2：删除章节（下面的小节一起删）。"""
+    """章节长条最左边的单个删除（下面的小节一起删）。"""
     chapter = get_object_or_404(Chapter, pk=pk)
-    subject_id = chapter.subject_id
-    title = chapter.title
+    subject_id, grade, version, title = (
+        chapter.subject_id,
+        chapter.grade,
+        chapter.version,
+        chapter.title,
+    )
     chapter.delete()
     messages.success(request, f"章节「{title}」连同小节一起删掉了")
-    return redirect(_manage_subject_url(subject_id))
+    return redirect("notebook:manage_version", pk=subject_id, grade=grade, version=version)
+
+
+@login_required
+@manager_required
+@require_POST
+def manage_chapters_clear(request, pk):
+    """版本页左上角「删除所有创建的」：清掉这个版本下的全部章节。"""
+    subject = get_object_or_404(Subject, pk=pk)
+    grade = (request.POST.get("grade") or "").strip()
+    version = (request.POST.get("version") or "").strip()
+    labels = dict(VERSION_CHOICES)
+    back = _lib_version_redirect(subject, grade, version)
+    count = Chapter.objects.filter(subject=subject, grade=grade, version=version).count()
+    Chapter.objects.filter(subject=subject, grade=grade, version=version).delete()
+    tail = f"（共 {count} 章）" if count else ""
+    messages.success(request, f"已删除「{labels.get(version, version)}」下创建的全部章节{tail}")
+    return redirect(back)
+
+
+@login_required
+@manager_required
+@require_POST
+def manage_section_create(request, pk):
+    """章节页右上角「＋」：新建一个小节（只要名字，内容点进去再录）。"""
+    chapter = get_object_or_404(Chapter, pk=pk)
+    back = reverse("notebook:manage_chapter", args=[chapter.pk])
+    title = (request.POST.get("title") or "").strip()[:60]
+    if not title:
+        messages.error(request, "小节名称不能为空")
+        return redirect(back)
+    if Section.objects.filter(chapter=chapter, title=title).exists():
+        messages.error(request, f"这一章下面已经有同名小节「{title}」了")
+        return redirect(back)
+    Section.objects.create(chapter=chapter, title=title, content="")
+    messages.success(request, f"已添加小节「{title}」，点进去录入知识内容吧")
+    return redirect(back)
 
 
 @login_required
 @manager_required
 @require_POST
 def manage_section_save(request):
-    """板块 2：新增 / 编辑小节（讲解、随堂练习、视频讲解链接）。"""
+    """板块 2：保存小节的知识内容（讲解、随堂练习、视频讲解链接）。"""
     section_id = (request.POST.get("section_id") or "").strip()
     section = get_object_or_404(Section, pk=section_id) if section_id.isdigit() else None
     if section:
         chapter = section.chapter
+        back = reverse("notebook:manage_section", args=[section.pk])
     else:
         try:
             chapter = Chapter.objects.select_related("subject").get(
@@ -3182,21 +3846,23 @@ def manage_section_save(request):
         except (ValueError, Chapter.DoesNotExist):
             messages.error(request, "没有找到所属章节")
             return redirect(_manage_library_url())
-    redirect_to = _manage_subject_url(chapter.subject_id, f"lib-c{chapter.pk}")
+        back = reverse("notebook:manage_chapter", args=[chapter.pk])
     title = (request.POST.get("title") or "").strip()[:60]
+    if section and not title:
+        title = section.title
     if not title:
         messages.error(request, "小节名称不能为空")
-        return redirect(redirect_to)
+        return redirect(back)
     video_url = _clean_video_url(request.POST.get("video_url"))
     if video_url is None:
         messages.error(request, "视频讲解链接要以 http:// 或 https:// 开头")
-        return redirect(redirect_to)
+        return redirect(back)
     dup = Section.objects.filter(chapter=chapter, title=title)
     if section:
         dup = dup.exclude(pk=section.pk)
     if dup.exists():
         messages.error(request, f"这一章下面已经有同名小节「{title}」了")
-        return redirect(redirect_to)
+        return redirect(back)
     sort_raw = (request.POST.get("sort") or "").strip()
     sort = int(sort_raw) if sort_raw.isdigit() else (section.sort if section else 0)
     fields = {
@@ -3210,25 +3876,54 @@ def manage_section_save(request):
         for key, value in fields.items():
             setattr(section, key, value)
         section.save()
-        messages.success(request, f"小节「{title}」已更新")
-    else:
-        Section.objects.create(chapter=chapter, **fields)
-        messages.success(request, f"已给「{chapter.title}」添加小节「{title}」")
-    return redirect(redirect_to)
+        messages.success(request, f"小节「{title}」的知识内容已保存")
+        return redirect("notebook:manage_section", pk=section.pk)
+    Section.objects.create(chapter=chapter, **fields)
+    messages.success(request, f"已给「{chapter.title}」添加小节「{title}」")
+    return redirect("notebook:manage_chapter", pk=chapter.pk)
+
+
+@login_required
+@manager_required
+@require_POST
+def manage_section_rename(request, pk):
+    """双击小节名字改名（前端 fetch 调用，回 JSON）。"""
+    section = get_object_or_404(Section.objects.select_related("chapter"), pk=pk)
+    name = (request.POST.get("name") or "").strip()[:60]
+    if not name:
+        return JsonResponse({"ok": False, "error": "小节名称不能为空"}, status=400)
+    dup = Section.objects.filter(chapter=section.chapter, title=name).exclude(pk=section.pk)
+    if dup.exists():
+        return JsonResponse({"ok": False, "error": f"这一章下面已经有同名小节「{name}」了"}, status=400)
+    section.title = name
+    section.save(update_fields=["title"])
+    return JsonResponse({"ok": True, "name": section.title})
 
 
 @login_required
 @manager_required
 @require_POST
 def manage_section_delete(request, pk):
-    """板块 2：删除小节。"""
+    """小节长条最左边的单个删除。"""
     section = get_object_or_404(Section, pk=pk)
     chapter_id = section.chapter_id
-    subject_id = section.chapter.subject_id
     title = section.title
     section.delete()
     messages.success(request, f"小节「{title}」已删除")
-    return redirect(_manage_subject_url(subject_id, f"lib-c{chapter_id}"))
+    return redirect("notebook:manage_chapter", pk=chapter_id)
+
+
+@login_required
+@manager_required
+@require_POST
+def manage_sections_clear(request, pk):
+    """章节页左上角「删除所有创建的」：清掉这一章下的全部小节。"""
+    chapter = get_object_or_404(Chapter, pk=pk)
+    count = chapter.sections.count()
+    chapter.sections.all().delete()
+    tail = f"（共 {count} 节）" if count else ""
+    messages.success(request, f"已删除「{chapter.title}」下创建的全部小节{tail}")
+    return redirect("notebook:manage_chapter", pk=chapter.pk)
 
 
 # ---------------------------------------------------------------- 轻量 JSON 接口（自测用）

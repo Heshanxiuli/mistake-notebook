@@ -1,48 +1,24 @@
-{% comment %}章节表单字段：chapter 为空是新增（要带 subject），有值是在编辑{% endcomment %}
-{% if chapter %}
-  <input type="hidden" name="chapter_id" value="{{ chapter.pk }}">
-{% else %}
-  <input type="hidden" name="subject" value="{{ subject.pk }}">
-{% endif %}
+{% comment %}章节内容表单：简介、知识点讲解、随堂练习、视频讲解链接（章节名字双击页面标题改，年级/版本在上一级已定）{% endcomment %}
+<input type="hidden" name="chapter_id" value="{{ chapter.pk }}">
 <div class="mg-form-grid">
   <div class="field mg-span-2">
-    <label>章节名称 *</label>
-    <input class="input" name="title" required maxlength="60" value="{{ chapter.title|default:'' }}" placeholder="如：第六单元 百分数（一）">
-  </div>
-  <div class="field">
-    <label>年级</label>
-    <select class="input" name="grade">
-      {% for code, label in grade_choices %}
-        <option value="{{ code }}"{% if chapter and chapter.grade == code %} selected{% endif %}>{{ label }}</option>
-      {% endfor %}
-    </select>
-  </div>
-  <div class="field">
-    <label>教材版本</label>
-    <select class="input" name="version">
-      {% for code, label in version_choices %}
-        <option value="{{ code }}"{% if chapter and chapter.version == code %} selected{% elif not chapter and code == "renjiao" %} selected{% endif %}>{{ label }}</option>
-      {% endfor %}
-    </select>
-  </div>
-  <div class="field mg-span-2">
     <label>章节简介</label>
-    <input class="input" name="summary" maxlength="120" value="{{ chapter.summary|default:'' }}" placeholder="一句话说明这一章讲什么（选填）">
+    <input class="input" name="summary" maxlength="120" value="{{ chapter.summary }}" placeholder="一句话说明这一章讲什么（选填）">
   </div>
   <div class="field mg-span-2">
     <label>知识点讲解</label>
-    <textarea class="input" name="content" rows="4" placeholder="一行一个知识点，学生端会自动编号展示">{{ chapter.content|default:'' }}</textarea>
+    <textarea class="input" name="content" rows="4" placeholder="一行一个知识点，学生端会自动编号展示">{{ chapter.content }}</textarea>
   </div>
   <div class="field mg-span-2">
     <label>随堂练习</label>
-    <textarea class="input" name="exercises" rows="3" placeholder="每行一题：题干 | 答案 | 解析（答案、解析可以留空）">{{ chapter.exercises_text|default:'' }}</textarea>
+    <textarea class="input" name="exercises" rows="3" placeholder="每行一题：题干 | 答案 | 解析（答案、解析可以留空）">{{ chapter.exercises_text }}</textarea>
   </div>
   <div class="field mg-span-2">
     <label>视频讲解链接</label>
-    <input class="input" name="video_url" value="{{ chapter.video_url|default:'' }}" placeholder="https://... 填了学生端就会出现视频讲解卡片（选填）">
+    <input class="input" name="video_url" value="{{ chapter.video_url }}" placeholder="https://... 填了学生端就会出现视频讲解卡片（选填）">
   </div>
   <div class="field">
     <label>排序</label>
-    <input class="input" name="sort" type="number" min="0" value="{{ chapter.sort|default:0 }}">
+    <input class="input" name="sort" type="number" min="0" value="{{ chapter.sort }}">
   </div>
 </div>

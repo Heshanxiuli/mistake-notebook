@@ -1335,3 +1335,154 @@
     startRename(span);
   });
 })();
+
+/* ---------------------------------------------------------------- 管理后台 · 资料录入逐层页：新建弹层 + 单击进下一层 + 双击改名 */
+(function () {
+  var renamables = document.querySelectorAll("[data-lib-rename]");
+  if (!renamables.length) return;
+
+  function csrfToken() {
+    var m = document.cookie.match(/(?:^|;\s*)csrftoken=([^;]+)/);
+    if (m) return decodeURIComponent(m[1]);
+    var input = document.querySelector("input[name=csrfmiddlewaretoken]");
+    return input ? input.value : "";
+  }
+
+  /* 创建弹层：右上角「＋」打开；点背景 / 取消 / Esc 关闭 */
+  var dlg = document.getElementById("dlg-lib-create");
+  if (dlg) {
+    Array.prototype.forEach.call(document.querySelectorAll("[data-lib-open]"), function (btn) {
+      btn.addEventListener("click", function () {
+        dlg.hidden = false;
+        var first = dlg.querySelector("input[type=text]");
+        if (first) window.setTimeout(function () { first.focus(); }, 60);
+      });
+    });
+    dlg.addEventListener("click", function (e) {
+      if (e.target === dlg || e.target.closest("[data-close]")) dlg.hidden = true;
+    });
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "Escape" && !dlg.hidden) dlg.hidden = true;
+    });
+  }
+
+  /* 单击整行进下一层；双击标题改名时不跳走 */
+  var clickTimer = null;
+  Array.prototype.forEach.call(document.querySelectorAll(".lib-main[data-href]"), function (main) {
+    main.addEventListener("click", function (e) {
+      if (e.target.closest("[data-lib-rename-input]")) return;
+      if (clickTimer) {
+        window.clearTimeout(clickTimer);
+        clickTimer = null;
+        return;
+      }
+      clickTimer = window.setTimeout(function () {
+        clickTimer = null;
+        window.location.href = main.getAttribute("data-href");
+      }, 230);
+    });
+    main.addEventListener("keydown", function (e) {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        window.location.href = main.getAttribute("data-href");
+      }
+    });
+  });
+
+  var options = {};
+  var optEl = document.getElementById("lib-rename-options");
+  if (optEl) {
+    try { options = JSON.parse(optEl.textContent) || {}; } catch (e) { options = {}; }
+  }
+
+  function startRename(el) {
+    if (el.getAttribute("data-lib-renaming") === "1") return;
+    el.setAttribute("data-lib-renaming", "1");
+    var url = el.getAttribute("data-lib-rename-url");
+    var kind = el.getAttribute("data-rename-kind") || "text";
+    var old = (el.getAttribute("data-rename-value") || el.textContent).trim();
+    var extra = el.getAttribute("data-rename-extra") || "";
+    var inTitle = !!el.closest(".appbar-title");
+    var control;
+    if (kind === "grade" || kind === "version") {
+      control = document.createElement("select");
+      var list = options[kind] || [];
+      list.forEach(function (pair) {
+        if (kind === "version" && pair[0] === "renjiao" && old !== "renjiao") return;
+        var opt = document.createElement("option");
+        opt.value = pair[0];
+        opt.textContent = pair[1];
+        if (pair[0] === old) opt.selected = true;
+        control.appendChild(opt);
+      });
+    } else {
+      control = document.createElement("input");
+      control.type = "text";
+      control.maxLength = 60;
+      control.value = old;
+    }
+    control.className = (control.tagName === "SELECT" ? "lib-rename-select" : "lib-rename-input") + (inTitle ? " is-title" : "");
+    control.setAttribute("data-lib-rename-input", "1");
+    control.setAttribute("aria-label", "修改名称");
+    el.style.display = "none";
+    el.parentNode.insertBefore(control, el.nextSibling);
+    control.focus();
+    if (control.select) control.select();
+
+    var done = false;
+    function restore() {
+      el.style.display = "";
+      el.removeAttribute("data-lib-renaming");
+      if (control.parentNode) control.parentNode.removeChild(control);
+    }
+    function commit() {
+      if (done) return;
+      var value = (control.value || "").trim();
+      if (!value || value === old) { done = true; restore(); return; }
+      done = true;
+      var body = (extra ? extra + "&" : "") + "name=" + encodeURIComponent(value);
+      fetch(url, {
+        method: "POST",
+        headers: {
+          "X-CSRFToken": csrfToken(),
+          "Content-Type": "application/x-www-form-urlencoded"
+        },
+        body: body
+      })
+        .then(function (r) { return r.json(); })
+        .then(function (data) {
+          if (!data.ok) throw new Error(data.error || "改名失败");
+          if (data.url) { window.location.href = data.url; return; }
+          el.textContent = data.name;
+          el.setAttribute("data-rename-value", data.name);
+          el.setAttribute("title", "双击改名");
+          el.style.display = "";
+          el.removeAttribute("data-lib-renaming");
+          if (control.parentNode) control.parentNode.removeChild(control);
+        })
+        .catch(function (err) {
+          restore();
+          window.alert(err.message || "改名失败");
+        });
+    }
+    if (control.tagName === "SELECT") {
+      control.addEventListener("change", commit);
+      control.addEventListener("blur", commit);
+    } else {
+      control.addEventListener("keydown", function (ev) {
+        if (ev.key === "Enter") { ev.preventDefault(); commit(); }
+        if (ev.key === "Escape") { done = true; restore(); }
+      });
+      control.addEventListener("blur", commit);
+    }
+  }
+
+  Array.prototype.forEach.call(renamables, function (el) {
+    el.addEventListener("dblclick", function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (clickTimer) { window.clearTimeout(clickTimer); clickTimer = null; }
+      startRename(el);
+    });
+  });
+})();

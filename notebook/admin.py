@@ -8,12 +8,14 @@ from .models import (
     ClassMember,
     Classroom,
     ClassShare,
+    GradeNode,
     KnowledgeTag,
     Mistake,
     Paper,
     Profile,
     Section,
     Subject,
+    VersionNode,
 )
 
 
@@ -101,6 +103,20 @@ class SectionAdmin(admin.ModelAdmin):
     @admin.display(description="习题数")
     def exercise_count(self, obj):
         return obj.exercise_count
+
+
+@admin.register(GradeNode)
+class GradeNodeAdmin(admin.ModelAdmin):
+    list_display = ("subject", "grade", "created_at")
+    list_filter = ("subject", "grade")
+    search_fields = ("grade",)
+
+
+@admin.register(VersionNode)
+class VersionNodeAdmin(admin.ModelAdmin):
+    list_display = ("grade_node", "version", "created_at")
+    list_filter = ("version", "grade_node__subject")
+    search_fields = ("version",)
 
 
 @admin.register(Paper)

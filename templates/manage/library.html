@@ -3,7 +3,7 @@
 {% block page_title %}资料录入{% endblock %}
 
 {% block content %}
-<p class="mg-hint mg-lead">学科 → 年级 → 版本 → 章节，点进学科看知识点、随堂练习和视频讲解，也可以直接添加</p>
+<p class="mg-hint mg-lead">学科 → 年级 → 版本 → 章节 → 小节，点进学科一层层录入资料，每一层都能新建、改名、删除</p>
 
 <div class="rows">
   {% for item in subjects %}
@@ -11,7 +11,7 @@
       <span class="row-icon" style="background:{{ item.subject.color }}22;color:{{ item.subject.color }};">{{ item.subject.icon }}</span>
       <span class="row-text">
         <span class="row-name">{{ item.subject.name }}</span>
-        <span class="row-sub">{% if item.chapter_count %}{{ item.chapter_count }} 章 · {{ item.section_count }} 小节 · {{ item.kp_count }} 个知识点{% else %}暂无资料 · 点进去添加第一章{% endif %}</span>
+        <span class="row-sub">{% if item.chapter_count %}{{ item.chapter_count }} 章 · {{ item.section_count }} 小节 · {{ item.kp_count }} 个知识点{% else %}暂无资料 · 点进去建第一个年级{% endif %}</span>
       </span>
       <span class="row-go"><svg class="ico"><use href="#i-next"/></svg></span>
     </a>
