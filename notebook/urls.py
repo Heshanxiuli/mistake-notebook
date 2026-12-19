@@ -141,6 +141,11 @@ urlpatterns = [
         name="manage_version",
     ),
     path("manage/library/chapters/<int:pk>/", views.manage_chapter, name="manage_chapter"),
+    path(
+        "manage/library/chapters/<int:pk>/overview/",
+        views.manage_chapter_overview,
+        name="manage_chapter_overview",
+    ),
     path("manage/library/sections/<int:pk>/", views.manage_section, name="manage_section"),
     # 资料录入逐层建 / 改名 / 单删 / 清空
     path("manage/library/<int:pk>/grades/create/", views.manage_grade_create, name="manage_grade_create"),

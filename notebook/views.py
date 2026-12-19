@@ -3200,10 +3200,22 @@ def manage_version(request, pk, grade, version):
 @login_required
 @manager_required
 def manage_chapter(request, pk):
-    """板块 2 第四层：某章节的小节列表（右上角「＋」建小节）+ 整章内容编辑区。"""
+    """板块 2 第四层：某章节的小节列表（右上角「＋」建小节）；最上面一行「章节总览」点进去录整章内容。"""
     chapter = get_object_or_404(Chapter.objects.select_related("subject"), pk=pk)
-    chapter.exercises_text = _exercises_to_text(chapter.exercises)
     labels = dict(VERSION_CHOICES)
+    filled = []
+    if chapter.summary:
+        filled.append("有简介")
+    if chapter.paragraphs:
+        filled.append(f"知识点 {len(chapter.paragraphs)} 条")
+    if chapter.exercises:
+        filled.append(f"随堂练习 {len(chapter.exercises)} 道")
+    if chapter.video_url:
+        filled.append("有视频")
+    if filled:
+        overview_meta = " · ".join(filled) + " · 点进来修改"
+    else:
+        overview_meta = "整章简介 · 知识点讲解 · 随堂练习 · 视频讲解 · 还没填，点进来录"
     rows = []
     for section in chapter.sections.all().order_by("sort", "id"):
         meta = f"{len(section.paragraphs)} 讲 · {section.exercise_count} 练"
@@ -3229,7 +3241,25 @@ def manage_chapter(request, pk):
             "chapter": chapter,
             "version_label": labels.get(chapter.version, chapter.version),
             "rows": rows,
+            "overview_meta": overview_meta,
             "rename_options": _lib_rename_options(),
+        },
+    )
+
+
+@login_required
+@manager_required
+def manage_chapter_overview(request, pk):
+    """板块 2：章节总览录入页（整章简介、知识点讲解、随堂练习、视频讲解链接）。"""
+    chapter = get_object_or_404(Chapter.objects.select_related("subject"), pk=pk)
+    chapter.exercises_text = _exercises_to_text(chapter.exercises)
+    return render(
+        request,
+        "manage/chapter_overview.html",
+        {
+            "active_tab": "mine",
+            "chapter": chapter,
+            "version_label": dict(VERSION_CHOICES).get(chapter.version, chapter.version),
         },
     )
 
@@ -3750,7 +3780,7 @@ def manage_chapter_save(request):
             setattr(chapter, key, value)
         chapter.save()
         messages.success(request, f"章节「{title}」的内容已保存")
-        return redirect("notebook:manage_chapter", pk=chapter.pk)
+        return redirect("notebook:manage_chapter_overview", pk=chapter.pk)
     chapter = Chapter.objects.create(subject=subject, **fields)
     messages.success(request, f"已添加章节「{title}」，可以在章节里继续添加小节")
     return redirect("notebook:manage_version", pk=subject.pk, grade=grade, version=version)

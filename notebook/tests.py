@@ -2721,6 +2721,7 @@ class ManageDashboardTests(BaseSetUp):
                 args=[self.subject.pk, self.chapter.grade, self.chapter.version],
             ),
             reverse("notebook:manage_chapter", args=[self.chapter.pk]),
+            reverse("notebook:manage_chapter_overview", args=[self.chapter.pk]),
             reverse("notebook:manage_section", args=[self.section.pk]),
             reverse("notebook:manage_records"),
             reverse("notebook:manage_record_user", args=[self.user.pk]),
@@ -2737,6 +2738,12 @@ class ManageDashboardTests(BaseSetUp):
         lib_html = self.client.get(reverse("notebook:manage_library")).content.decode()
         self.assertIn(reverse("notebook:manage_subject", args=[self.subject.pk]), lib_html)
         self.assertIn("1 章", lib_html)
+        # 学科长条可以左滑删除
+        self.assertIn("lib-subj-swipe", lib_html)
+        self.assertIn('data-swipe', lib_html)
+        self.assertIn(
+            f'action="{reverse("notebook:manage_subject_delete", args=[self.subject.pk])}"', lib_html
+        )
         subject_html = self.client.get(
             reverse("notebook:manage_subject", args=[self.subject.pk])
         ).content.decode()
@@ -2774,8 +2781,24 @@ class ManageDashboardTests(BaseSetUp):
         self.assertEqual(chapter_html.count('class="lib-row"'), 1)
         self.assertIn(self.section.title, chapter_html)
         self.assertIn(reverse("notebook:manage_section", args=[self.section.pk]), chapter_html)
-        self.assertIn("整章内容", chapter_html)
-        self.assertIn('name="chapter_id"', chapter_html)
+        # 章节总览做成和小节同款的长条，放在所有小节之上；整章内容不再折叠在底部
+        self.assertIn("章节总览", chapter_html)
+        self.assertIn(
+            reverse("notebook:manage_chapter_overview", args=[self.chapter.pk]), chapter_html
+        )
+        self.assertLess(chapter_html.index("章节总览"), chapter_html.index(self.section.title))
+        self.assertNotIn("<details", chapter_html)
+        self.assertNotIn('name="chapter_id"', chapter_html)
+        self.assertNotIn("整章内容", chapter_html)
+
+        # 章节总览页：录整章简介、知识点讲解、随堂练习、视频讲解
+        overview_html = self.client.get(
+            reverse("notebook:manage_chapter_overview", args=[self.chapter.pk])
+        ).content.decode()
+        self.assertIn('name="chapter_id"', overview_html)
+        self.assertIn("保存章节内容", overview_html)
+        self.assertIn("章节简介", overview_html)
+        self.assertIn("知识点讲解", overview_html)
 
         # 小节页：知识内容录入
         section_html = self.client.get(
@@ -2810,6 +2833,7 @@ class ManageDashboardTests(BaseSetUp):
             ("manage_grade", [self.subject.pk, self.chapter.grade]),
             ("manage_version", [self.subject.pk, self.chapter.grade, "renjiao"]),
             ("manage_chapter", [self.chapter.pk]),
+            ("manage_chapter_overview", [self.chapter.pk]),
             ("manage_section", [self.section.pk]),
             ("manage_records", []),
             ("manage_record_user", [self.admin.pk]),
@@ -2890,6 +2914,9 @@ class ManageDashboardTests(BaseSetUp):
         self.client.post(reverse("notebook:manage_section_rename", args=[self.section.pk]), {"name": "黑客节"})
         self.section.refresh_from_db()
         self.assertEqual(self.section.title, "1.1 分数乘整数")
+        # 学科列表的左滑删除接口，学生同样调不动
+        self.client.post(reverse("notebook:manage_subject_delete", args=[pk]))
+        self.assertTrue(Subject.objects.filter(pk=pk).exists())
 
     # ------------------------------------------------ 1 用户管理
     def test_manage_user_add_edit_and_delete(self):
@@ -3066,7 +3093,7 @@ class ManageDashboardTests(BaseSetUp):
             },
         )
         self.assertEqual(
-            resp["Location"], reverse("notebook:manage_chapter", args=[self.chapter.pk])
+            resp["Location"], reverse("notebook:manage_chapter_overview", args=[self.chapter.pk])
         )
         self.chapter.refresh_from_db()
         self.assertEqual(self.chapter.title, "第一单元 分数乘法")
@@ -3550,7 +3577,7 @@ class LibraryDrillDownTests(BaseSetUp):
         self.assertEqual(html.count('class="lib-row"'), 1)
         self.assertIn('data-href="' + reverse("notebook:manage_section", args=[sec.pk]) + '"', html)
         self.assertIn("删除所有创建的", html)
-        self.assertIn("整章内容", html)
+        self.assertIn("章节总览", html)
 
         # 双击小节标题改名
         resp = self.client.post(
@@ -3581,6 +3608,110 @@ class LibraryDrillDownTests(BaseSetUp):
         )
         self.assertFalse(Chapter.objects.filter(pk=ch.pk).exists())
         self.assertFalse(Section.objects.filter(pk=sec.pk).exists())
+
+    # ------------------------------------------------ 章节总览（整章内容）
+    def test_chapter_overview_row_and_page(self):
+        ch = Chapter.objects.create(
+            subject=self.subject,
+            grade="六年级上学期",
+            version="renjiao",
+            title="第一单元 分数乘法",
+            summary="分数乘法的意义和计算",
+            content="分数乘整数的意义",
+            exercises=[{"q": "3/8 × 4 = ?", "answer": "3/2", "analysis": "先约分再乘"}],
+            sort=1,
+        )
+        sec = Section.objects.create(chapter=ch, title="1.1 分数乘整数", sort=1)
+
+        # 章节页：章节总览长条排在小节上面，样式和小节长条同款（lib-row），但没有删除按钮
+        html = self.client.get(reverse("notebook:manage_chapter", args=[ch.pk])).content.decode()
+        overview_url = reverse("notebook:manage_chapter_overview", args=[ch.pk])
+        self.assertIn(f'href="{overview_url}"', html)
+        self.assertIn('class="lib-row lib-row-overview"', html)
+        self.assertLess(html.index("章节总览"), html.index(sec.title))
+        self.assertIn("有简介", html)
+        self.assertIn("随堂练习 1 道", html)
+        # 总览行没有删除按钮（页面里只有小节那一个删除表单）
+        self.assertEqual(html.count('class="lib-del"'), 1)
+        self.assertNotIn("<details", html)
+
+        # 章节总览页：整章简介、知识点讲解、随堂练习、视频讲解都能改
+        page = self.client.get(overview_url)
+        self.assertEqual(page.status_code, 200)
+        page_html = page.content.decode()
+        self.assertIn('name="chapter_id"', page_html)
+        self.assertIn("保存章节内容", page_html)
+        self.assertIn("分数乘法的意义和计算", page_html)
+        self.assertIn("3/8 × 4 = ? | 3/2 | 先约分再乘", page_html)
+
+        resp = self.client.post(
+            reverse("notebook:manage_chapter_save"),
+            {
+                "chapter_id": ch.pk,
+                "summary": "改过的简介",
+                "content": "新知识点一\n新知识点二",
+                "exercises": "新题 | 新答案",
+                "video_url": "https://example.com/v",
+                "sort": "3",
+            },
+        )
+        self.assertEqual(resp["Location"], overview_url)
+        ch.refresh_from_db()
+        self.assertEqual(ch.summary, "改过的简介")
+        self.assertEqual(ch.paragraphs, ["新知识点一", "新知识点二"])
+        self.assertEqual(ch.exercises, [{"q": "新题", "answer": "新答案", "analysis": ""}])
+        self.assertEqual(ch.video_url, "https://example.com/v")
+
+        # 没填内容时总览行提示还没填
+        empty = Chapter.objects.create(
+            subject=self.subject, grade="六年级上学期", version="renjiao", title="空章节"
+        )
+        html = self.client.get(reverse("notebook:manage_chapter", args=[empty.pk])).content.decode()
+        self.assertIn("还没填", html)
+        self.assertIn("章节总览", html)
+
+        # 学生进不去章节总览页
+        self.login()
+        resp = self.client.get(overview_url, follow=True)
+        self.assertContains(resp, "仅管理员可访问")
+
+    # ------------------------------------------------ 学科列表：左滑删除科目
+    def test_library_subject_swipe_delete(self):
+        # 正常删除：科目连同年级节点 / 版本节点 / 章节 / 小节一起删掉
+        sci = Subject.objects.create(name="科学")
+        node = GradeNode.objects.create(subject=sci, grade="六年级上学期")
+        VersionNode.objects.create(grade_node=node, version="beishida")
+        ch = Chapter.objects.create(subject=sci, grade="六年级上学期", version="beishida", title="第一章")
+        sec = Section.objects.create(chapter=ch, title="1.1")
+
+        html = self.client.get(reverse("notebook:manage_library")).content.decode()
+        self.assertIn(f'action="{reverse("notebook:manage_subject_delete", args=[sci.pk])}"', html)
+        self.assertIn("向左滑动学科长条可以删除科目", html)
+
+        resp = self.client.post(reverse("notebook:manage_subject_delete", args=[sci.pk]), follow=True)
+        self.assertContains(resp, "科目已删除")
+        self.assertFalse(Subject.objects.filter(pk=sci.pk).exists())
+        self.assertFalse(Chapter.objects.filter(pk=ch.pk).exists())
+        self.assertFalse(Section.objects.filter(pk=sec.pk).exists())
+        self.assertFalse(GradeNode.objects.filter(pk=node.pk).exists())
+        self.assertFalse(VersionNode.objects.filter(grade_node_id=node.pk).exists())
+
+        # 科目下还有错题：不能删（错题 → 科目是 PROTECT），给出提示
+        phys = self.physics
+        self.make_mistake(subject=phys)
+        resp = self.client.post(reverse("notebook:manage_subject_delete", args=[phys.pk]), follow=True)
+        self.assertContains(resp, "还有错题")
+        self.assertTrue(Subject.objects.filter(pk=phys.pk).exists())
+
+        # 清掉错题之后可以删
+        Mistake.objects.filter(subject=phys).delete()
+        self.client.post(reverse("notebook:manage_subject_delete", args=[phys.pk]))
+        self.assertFalse(Subject.objects.filter(pk=phys.pk).exists())
+
+        # 学生调这个接口删不掉
+        self.login()
+        self.client.post(reverse("notebook:manage_subject_delete", args=[self.pk]))
+        self.assertTrue(Subject.objects.filter(pk=self.pk).exists())
 
     # ------------------------------------------------ 年级 / 版本改名
     def test_grade_and_version_rename_json(self):

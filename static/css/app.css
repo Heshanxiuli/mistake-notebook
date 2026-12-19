@@ -2768,3 +2768,35 @@ details[open] > summary .mg-caret { transform: rotate(180deg); }
 .lib-chapter-content .lib-card { margin-top: 0; }
 .lib-danger-row { margin: 16px 0 0; text-align: center; }
 .lib-danger-row .btn.btn-danger { background: #fff5f5; border: 1px solid #f3cfcf; color: #c94a4a; }
+
+/* 资料录入 · 章节页顶部「章节总览」长条（和小节长条同款，没有删除按钮） */
+.lib-overview { margin-bottom: 11px; }
+.lib-row-overview {
+  text-decoration: none; color: inherit;
+  padding: 13px 12px 13px 14px; gap: 11px; align-items: center;
+  -webkit-tap-highlight-color: transparent;
+}
+.lib-row-overview:active { background: #faf7ff; }
+.lib-ov-icon {
+  flex: 0 0 auto; width: 36px; height: 36px; border-radius: 12px;
+  background: var(--brand-100); color: var(--brand-700);
+  display: grid; place-items: center;
+}
+.lib-ov-icon .ico { width: 19px; height: 19px; }
+
+/* 资料录入 · 学科列表：向左滑动露出「删除」科目 */
+.lib-subj-swipe { position: relative; overflow: hidden; border-radius: var(--r-lg); box-shadow: var(--shadow-card); }
+.lib-subj-swipe .swipe-inner.row-card {
+  box-shadow: none; position: relative; z-index: 2;
+  transition: margin-right .22s ease; touch-action: pan-y;
+  cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+.lib-subj-swipe.is-swiped .swipe-inner { margin-right: 88px; border-radius: var(--r-lg) 4px 4px var(--r-lg); }
+.lib-subj-swipe .row-go { text-decoration: none; }
+.lib-subj-swipe .row-del { position: absolute; top: 0; right: 0; bottom: 0; width: 88px; margin: 0; z-index: 1; display: flex; }
+.lib-subj-swipe .row-del button {
+  width: 100%; height: 100%; border: 0;
+  background: #ffe7e7; color: #d94545;
+  font-size: 13px; font-weight: 700; letter-spacing: .5px;
+  border-radius: 0 var(--r-lg) var(--r-lg) 0; cursor: pointer;
+}

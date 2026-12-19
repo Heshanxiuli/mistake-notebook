@@ -3,18 +3,27 @@
 {% block page_title %}资料录入{% endblock %}
 
 {% block content %}
-<p class="mg-hint mg-lead">学科 → 年级 → 版本 → 章节 → 小节，点进学科一层层录入资料，每一层都能新建、改名、删除</p>
+<p class="mg-hint mg-lead">学科 → 年级 → 版本 → 章节 → 小节，点进学科一层层录入资料；向左滑动学科长条可以删除科目</p>
 
 <div class="rows">
   {% for item in subjects %}
-    <a class="row-card" href="{% url 'notebook:manage_subject' item.subject.pk %}">
-      <span class="row-icon" style="background:{{ item.subject.color }}22;color:{{ item.subject.color }};">{{ item.subject.icon }}</span>
-      <span class="row-text">
-        <span class="row-name">{{ item.subject.name }}</span>
-        <span class="row-sub">{% if item.chapter_count %}{{ item.chapter_count }} 章 · {{ item.section_count }} 小节 · {{ item.kp_count }} 个知识点{% else %}暂无资料 · 点进去建第一个年级{% endif %}</span>
-      </span>
-      <span class="row-go"><svg class="ico"><use href="#i-next"/></svg></span>
-    </a>
+    <section class="lib-subj-swipe" data-swipe>
+      <div class="swipe-inner row-card" data-href="{% url 'notebook:manage_subject' item.subject.pk %}" role="link" tabindex="0">
+        <span class="row-icon" style="background:{{ item.subject.color }}22;color:{{ item.subject.color }};">{{ item.subject.icon }}</span>
+        <span class="row-text">
+          <span class="row-name">{{ item.subject.name }}</span>
+          <span class="row-sub">{% if item.chapter_count %}{{ item.chapter_count }} 章 · {{ item.section_count }} 小节 · {{ item.kp_count }} 个知识点{% else %}暂无资料 · 点进去建第一个年级{% endif %}</span>
+        </span>
+        <a class="row-go" href="{% url 'notebook:manage_subject' item.subject.pk %}" aria-label="进入{{ item.subject.name }}">
+          <svg class="ico"><use href="#i-next"/></svg>
+        </a>
+      </div>
+      <form class="row-del" method="post" action="{% url 'notebook:manage_subject_delete' item.subject.pk %}"
+            data-confirm="删除科目「{{ item.subject.name }}」？它下面的年级、版本、章节、小节资料会一起删掉，不能恢复。">
+        {% csrf_token %}
+        <button type="submit">删除</button>
+      </form>
+    </section>
   {% empty %}
     <div class="empty">
       <svg class="ico"><use href="#i-book"/></svg>

@@ -1,0 +1,14 @@
+{% extends "manage/base_manage.html" %}
+{% block title %}{{ chapter.title }} · 章节总览 · 管理后台{% endblock %}
+{% block page_title %}章节总览{% endblock %}
+{% block back_href %}{% url 'notebook:manage_chapter' chapter.pk %}{% endblock %}
+
+{% block content %}
+<p class="lib-crumb">{{ chapter.subject.name }} · {{ chapter.grade }} · {{ version_label }} · {{ chapter.title }}</p>
+
+<form class="mg-form lib-card lib-form" method="post" action="{% url 'notebook:manage_chapter_save' %}">
+  {% csrf_token %}
+  {% include "manage/_chapter_fields.html" with chapter=chapter %}
+  <button class="btn btn-primary btn-block" type="submit">保存章节内容</button>
+</form>
+{% endblock %}

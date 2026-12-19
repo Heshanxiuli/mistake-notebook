@@ -19,7 +19,18 @@
   </button>
 </div>
 
-<div class="lib-rows">
+<div class="lib-rows lib-overview">
+  <a class="lib-row lib-row-overview" href="{% url 'notebook:manage_chapter_overview' chapter.pk %}">
+    <span class="lib-ov-icon"><svg class="ico"><use href="#i-book"/></svg></span>
+    <span class="lib-text">
+      <span class="lib-title">章节总览</span>
+      <span class="lib-sub">{{ overview_meta }}</span>
+    </span>
+    <span class="row-go"><svg class="ico"><use href="#i-next"/></svg></span>
+  </a>
+</div>
+
+<div class="lib-rows lib-section-rows">
   {% for r in rows %}
     {% include "manage/_lib_row.html" %}
   {% empty %}
@@ -29,15 +40,6 @@
     </div>
   {% endfor %}
 </div>
-
-<details class="mg-fold mg-add lib-chapter-content"{% if not rows %} open{% endif %}>
-  <summary class="btn btn-sm">整章内容：简介 · 知识点讲解 · 随堂练习 · 视频讲解</summary>
-  <form class="mg-form lib-card" method="post" action="{% url 'notebook:manage_chapter_save' %}">
-    {% csrf_token %}
-    {% include "manage/_chapter_fields.html" with chapter=chapter %}
-    <button class="btn btn-primary btn-sm" type="submit">保存章节内容</button>
-  </form>
-</details>
 
 <div class="dialog" id="dlg-lib-create" hidden>
   <div class="dialog-card">

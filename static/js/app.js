@@ -1336,9 +1336,46 @@
   });
 })();
 
-/* ---------------------------------------------------------------- 管理后台 · 资料录入逐层页：新建弹层 + 单击进下一层 + 双击改名 */
+/* ---------------------------------------------------------------- 管理后台 · 资料录入逐层页：新建弹层 + 单击进下一层 + 双击改名 + 学科左滑删除 */
 (function () {
   var renamables = document.querySelectorAll("[data-lib-rename]");
+  var subjCards = document.querySelectorAll(".lib-subj-swipe");
+  if (!renamables.length && !subjCards.length) return;
+
+  /* 学科列表：点长条进学科；左滑后点一下先收起，不跳转 */
+  Array.prototype.forEach.call(subjCards, function (card) {
+    var inner = card.querySelector(".swipe-inner");
+    if (!inner) return;
+    var startX = 0, startY = 0, dragged = false, down = false;
+    inner.addEventListener("pointerdown", function (e) {
+      if (e.target.closest(".row-go")) return;
+      down = true;
+      dragged = false;
+      startX = e.clientX;
+      startY = e.clientY;
+    });
+    inner.addEventListener("pointermove", function (e) {
+      if (!down) return;
+      if (Math.abs(e.clientX - startX) > 6 || Math.abs(e.clientY - startY) > 6) dragged = true;
+    });
+    inner.addEventListener("pointerup", function () { down = false; });
+    inner.addEventListener("pointercancel", function () { down = false; dragged = false; });
+    inner.addEventListener("click", function (e) {
+      if (e.target.closest(".row-go")) return;
+      if (dragged) { dragged = false; return; }
+      if (card.classList.contains("is-swiped")) { card.classList.remove("is-swiped"); return; }
+      var href = inner.getAttribute("data-href");
+      if (href) window.location.href = href;
+    });
+    inner.addEventListener("keydown", function (e) {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        var href = inner.getAttribute("data-href");
+        if (href) window.location.href = href;
+      }
+    });
+  });
+
   if (!renamables.length) return;
 
   function csrfToken() {
