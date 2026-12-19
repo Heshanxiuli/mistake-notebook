@@ -5,6 +5,7 @@
 
 import base64
 import json
+import os
 import re
 import shutil
 import tempfile
@@ -3520,6 +3521,265 @@ class ManageDashboardTests(BaseSetUp):
         self.assertEqual(by_text["拍照图片题（未识别文字）"]["count"], 2)
         self.assertEqual(by_text["拍照图片题（未识别文字）"]["subject_label"], "数学")
         self.assertIn("Read the sentence", by_text)
+
+
+class UploadedVideoTests(BaseSetUp):
+    """后台上传视频文件：存在站内、学生端应用内 <video> 播放（支持 Range 拖进度条）。"""
+
+    VIDEO = b"\x00\x00\x00\x18ftypmp42" + bytes(range(256))
+
+    def setUp(self):
+        super().setUp()
+        self._media = tempfile.mkdtemp()
+        self._override = override_settings(MEDIA_ROOT=self._media)
+        self._override.enable()
+        self.addCleanup(self._override.disable)
+        self.addCleanup(shutil.rmtree, self._media, True)
+        self.chapter = Chapter.objects.create(
+            subject=self.subject,
+            version="renjiao",
+            grade="六年级上学期",
+            title="第一单元 分数乘法",
+            summary="分数乘整数",
+            content="分数乘整数，分母不变。\n能约分的先约分。",
+            exercises=[{"q": "3/8 × 4 = ?", "answer": "3/2", "analysis": "12/8 约分"}],
+            sort=1,
+        )
+        self.section = Section.objects.create(
+            chapter=self.chapter, title="1.1 分数乘整数", content="讲解一", sort=1
+        )
+
+    def _video(self, name="第一章 认识计算机.mp4", data=None):
+        return SimpleUploadedFile(name, data if data is not None else self.VIDEO, content_type="video/mp4")
+
+    def _post_chapter(self, **extra):
+        follow = extra.pop("follow", False)
+        payload = {
+            "chapter_id": self.chapter.pk,
+            "title": self.chapter.title,
+            "grade": self.chapter.grade,
+            "version": self.chapter.version,
+            "summary": self.chapter.summary,
+            "content": self.chapter.content,
+            "exercises": "3/8 × 4 = ? | 3/2 | 12/8 约分",
+            "video_url": "",
+            "sort": "1",
+        }
+        payload.update(extra)
+        return self.client.post(reverse("notebook:manage_chapter_save"), payload, follow=follow)
+
+    def _post_section(self, **extra):
+        follow = extra.pop("follow", False)
+        payload = {
+            "section_id": self.section.pk,
+            "title": self.section.title,
+            "content": self.section.content,
+            "exercises": "",
+            "video_url": "",
+            "sort": "1",
+        }
+        payload.update(extra)
+        return self.client.post(reverse("notebook:manage_section_save"), payload, follow=follow)
+
+    def test_admin_uploads_chapter_video_and_student_plays_in_app(self):
+        self.login(self.admin)
+        # 后台章节总览页：表单支持文件上传，有文件选择框
+        page = self.client.get(reverse("notebook:manage_chapter_overview", args=[self.chapter.pk]))
+        self.assertContains(page, 'enctype="multipart/form-data"')
+        self.assertContains(page, 'name="video_file"')
+        self.assertContains(page, "直接上传视频文件")
+
+        resp = self._post_chapter(video_file=self._video())
+        self.assertEqual(resp.status_code, 302)
+        self.assertEqual(
+            resp["Location"], reverse("notebook:manage_chapter_overview", args=[self.chapter.pk])
+        )
+        self.chapter.refresh_from_db()
+        self.assertTrue(self.chapter.video_file.name.startswith("videos/chapters/"))
+        self.assertTrue(self.chapter.video_file.name.endswith(".mp4"))
+        self.assertTrue(os.path.exists(self.chapter.video_file.path))
+
+        # 后台页面能看到「已上传」和移除勾选；列表里的概览也显示有视频
+        page = self.client.get(reverse("notebook:manage_chapter_overview", args=[self.chapter.pk]))
+        self.assertContains(page, "已上传：videos/chapters/")
+        self.assertContains(page, 'name="remove_video_file"')
+        ch_list = self.client.get(reverse("notebook:manage_chapter", args=[self.chapter.pk]))
+        self.assertContains(ch_list, "有视频")
+
+        # 学生端：章节页提示有视频、章节总览里出现视频卡；不出现第三方外链
+        self.login()
+        ch_page = self.client.get(reverse("notebook:chapter", args=[self.chapter.pk]))
+        self.assertContains(ch_page, "有视频讲解")
+        overview = self.client.get(reverse("notebook:chapter_overview", args=[self.chapter.pk]))
+        self.assertContains(overview, 'class="video-card"')
+        self.assertContains(overview, reverse("notebook:chapter_video", args=[self.chapter.pk]))
+
+        # 应用内播放页：用 <video> 原生播放站内文件，不是 iframe 也不是外链
+        player = self.client.get(reverse("notebook:chapter_video", args=[self.chapter.pk])).content.decode()
+        self.assertIn("<video", player)
+        self.assertNotIn("<iframe", player)
+        file_url = reverse("notebook:chapter_video_file", args=[self.chapter.pk])
+        self.assertIn('src="' + file_url + '"', player)
+        self.assertIn("不依赖第三方网站", player)
+        self.assertNotIn("在浏览器里打开", player)
+
+        # 视频流：整段 200、带 Accept-Ranges / Content-Length / video/mp4
+        stream = self.client.get(file_url)
+        self.assertEqual(stream.status_code, 200)
+        self.assertEqual(stream["Content-Type"], "video/mp4")
+        self.assertEqual(stream["Accept-Ranges"], "bytes")
+        self.assertEqual(stream["Content-Length"], str(len(self.VIDEO)))
+        self.assertEqual(b"".join(stream.streaming_content), self.VIDEO)
+
+        # Range 拖进度条：bytes=0-9 返回 206 和正确的片段
+        part = self.client.get(file_url, HTTP_RANGE="bytes=0-9")
+        self.assertEqual(part.status_code, 206)
+        self.assertEqual(part["Content-Range"], f"bytes 0-9/{len(self.VIDEO)}")
+        self.assertEqual(part["Content-Length"], "10")
+        self.assertEqual(b"".join(part.streaming_content), self.VIDEO[:10])
+        # 开区间 bytes=10-
+        tail = self.client.get(file_url, HTTP_RANGE="bytes=10-")
+        self.assertEqual(tail.status_code, 206)
+        self.assertEqual(b"".join(tail.streaming_content), self.VIDEO[10:])
+        # 后缀 bytes=-16：最后 16 个字节
+        suffix = self.client.get(file_url, HTTP_RANGE="bytes=-16")
+        self.assertEqual(suffix.status_code, 206)
+        self.assertEqual(b"".join(suffix.streaming_content), self.VIDEO[-16:])
+        # 越界的 Range 返回 416，并告诉浏览器文件实际大小
+        bad = self.client.get(file_url, HTTP_RANGE="bytes=99999-")
+        self.assertEqual(bad.status_code, 416)
+        self.assertEqual(bad["Content-Range"], f"bytes */{len(self.VIDEO)}")
+
+        # 没登录不能直接拉视频流
+        self.client.logout()
+        anon = self.client.get(file_url)
+        self.assertEqual(anon.status_code, 302)
+        self.assertIn("/login", anon["Location"])
+
+    def test_uploaded_file_wins_over_link_and_can_be_replaced_or_removed(self):
+        self.login(self.admin)
+        # 既有 B 站链接又传了文件：优先播上传的文件
+        self._post_chapter(
+            video_url="https://www.bilibili.com/video/BV1SHCszjE97/",
+            video_file=self._video("lesson-a.mp4", b"AAA" * 40),
+        )
+        self.chapter.refresh_from_db()
+        old_name = self.chapter.video_file.name
+        player = self.client.get(reverse("notebook:chapter_video", args=[self.chapter.pk])).content.decode()
+        self.assertIn("<video", player)
+        self.assertNotIn("<iframe", player)
+
+        # 再传一个新文件：替换旧的，旧文件从磁盘删掉
+        self._post_chapter(video_file=self._video("lesson-b.mp4", b"BBB" * 40))
+        self.chapter.refresh_from_db()
+        self.assertNotEqual(self.chapter.video_file.name, old_name)
+        self.assertFalse(os.path.exists(os.path.join(self._media, old_name)))
+        stream = self.client.get(reverse("notebook:chapter_video_file", args=[self.chapter.pk]))
+        self.assertEqual(b"".join(stream.streaming_content), b"BBB" * 40)
+
+        # 勾选移除且没传新文件：清空上传的视频，回落到视频链接（B 站内嵌）
+        self._post_chapter(remove_video_file="1", video_url="https://www.bilibili.com/video/BV1SHCszjE97/")
+        self.chapter.refresh_from_db()
+        self.assertFalse(self.chapter.video_file)
+        player = self.client.get(reverse("notebook:chapter_video", args=[self.chapter.pk])).content.decode()
+        self.assertIn("<iframe", player)
+        self.assertNotIn("<video", player)
+        self.assertEqual(
+            self.client.get(reverse("notebook:chapter_video_file", args=[self.chapter.pk])).status_code, 404
+        )
+
+    def test_section_upload_and_chapter_file_fallback(self):
+        self.login(self.admin)
+        self._post_chapter(video_file=self._video("ch.mp4", b"C" * 64))
+
+        # 小节没传视频：小节页卡片回落到「本章视频」，播放页直接用本章上传的文件
+        self.login()
+        sec_page = self.client.get(reverse("notebook:section", args=[self.section.pk])).content.decode()
+        self.assertIn("本章视频讲解", sec_page)
+        self.assertIn(
+            reverse("notebook:chapter_video", args=[self.chapter.pk]) + "?from=section&amp;sid=" + str(self.section.pk),
+            sec_page,
+        )
+        self.assertNotIn("视频讲解还在整理", sec_page)
+        player = self.client.get(reverse("notebook:section_video", args=[self.section.pk])).content.decode()
+        self.assertIn("<video", player)
+        self.assertIn(reverse("notebook:chapter_video_file", args=[self.chapter.pk]), player)
+        stream = self.client.get(reverse("notebook:section_video_file", args=[self.section.pk]))
+        self.assertEqual(b"".join(stream.streaming_content), b"C" * 64)
+
+        # 小节自己传了视频：优先播小节的
+        self.login(self.admin)
+        page = self.client.get(reverse("notebook:manage_section", args=[self.section.pk]))
+        self.assertContains(page, 'enctype="multipart/form-data"')
+        self.assertContains(page, 'name="video_file"')
+        self._post_section(video_file=self._video("sec.mp4", b"S" * 32))
+        self.section.refresh_from_db()
+        self.assertTrue(self.section.video_file.name.startswith("videos/sections/"))
+        ch_list = self.client.get(reverse("notebook:manage_chapter", args=[self.chapter.pk]))
+        self.assertContains(ch_list, "有视频")
+
+        self.login()
+        sec_page = self.client.get(reverse("notebook:section", args=[self.section.pk])).content.decode()
+        self.assertIn(reverse("notebook:section_video", args=[self.section.pk]), sec_page)
+        player = self.client.get(reverse("notebook:section_video", args=[self.section.pk])).content.decode()
+        self.assertIn("<video", player)
+        self.assertIn(reverse("notebook:section_video_file", args=[self.section.pk]), player)
+        self.assertIn("小节视频讲解", player)
+        stream = self.client.get(reverse("notebook:section_video_file", args=[self.section.pk]))
+        self.assertEqual(b"".join(stream.streaming_content), b"S" * 32)
+        # 章节那一份流不受影响
+        stream = self.client.get(reverse("notebook:chapter_video_file", args=[self.chapter.pk]))
+        self.assertEqual(b"".join(stream.streaming_content), b"C" * 64)
+
+        # 移除小节的视频：又回落到本章上传的文件
+        self.login(self.admin)
+        self._post_section(remove_video_file="1")
+        self.section.refresh_from_db()
+        self.assertFalse(self.section.video_file)
+        self.login()
+        stream = self.client.get(reverse("notebook:section_video_file", args=[self.section.pk]))
+        self.assertEqual(b"".join(stream.streaming_content), b"C" * 64)
+
+    def test_bad_video_upload_rejected_and_student_cannot_upload(self):
+        self.login(self.admin)
+        # 不支持的格式：不落库，给出提示
+        resp = self._post_chapter(video_file=SimpleUploadedFile("virus.exe", b"MZ", content_type="application/octet-stream"), follow=True)
+        self.assertContains(resp, "视频只支持 mp4 / webm / mov")
+        self.chapter.refresh_from_db()
+        self.assertFalse(self.chapter.video_file)
+
+        # 文件太大：同样拒绝
+        with mock.patch("notebook.views._VIDEO_UPLOAD_LIMIT", 10):
+            resp = self._post_chapter(video_file=self._video("big.mp4"), follow=True)
+        self.assertContains(resp, "视频文件太大了")
+        self.chapter.refresh_from_db()
+        self.assertFalse(self.chapter.video_file)
+
+        # 新建章节时也能顺带传视频
+        resp = self.client.post(
+            reverse("notebook:manage_chapter_save"),
+            {
+                "subject": self.subject.pk,
+                "grade": "六年级上学期",
+                "version": "beishida",
+                "title": "视频章节",
+                "video_url": "",
+                "video_file": self._video("new-ch.mp4", b"N" * 20),
+            },
+        )
+        self.assertEqual(resp.status_code, 302)
+        new_ch = Chapter.objects.get(title="视频章节")
+        self.assertTrue(new_ch.video_file.name.endswith(".mp4"))
+        self.assertTrue(os.path.exists(new_ch.video_file.path))
+
+        # 学生调不动这两个上传 / 保存接口
+        self.login()
+        self._post_chapter(video_file=self._video("hack.mp4", b"H" * 20))
+        self.chapter.refresh_from_db()
+        self.assertFalse(self.chapter.video_file)
+        self._post_section(video_file=self._video("hack2.mp4", b"H" * 20))
+        self.section.refresh_from_db()
+        self.assertFalse(self.section.video_file)
 
 
 class LibraryDrillDownTests(BaseSetUp):

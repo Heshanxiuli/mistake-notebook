@@ -250,9 +250,13 @@ class Chapter(models.Model):
     content = models.TextField("知识点讲解", help_text="一段一行，空行分段")
     exercises = models.JSONField("随堂习题", default=list, blank=True)
     sort = models.PositiveSmallIntegerField("排序", default=0)
-    # 视频讲解：管理员录入一个视频链接（B 站 / 腾讯视频 / 优酷 / YouTube / 直链 mp4 都行），
-    # 学生端在「章节总览」里出现视频讲解卡片，点开在应用内嵌的播放页里直接看。
+    # 视频讲解：管理员可以填一个视频链接（B 站 / 腾讯视频 / 优酷 / YouTube / 直链 mp4 都行），
+    # 也可以直接上传本地视频文件（存在站内、离线也能看，两个都有时优先播上传的文件）。
+    # 学生端在「章节总览」里出现视频讲解卡片，点开在应用内的播放页里直接看。
     video_url = models.CharField("视频讲解链接", max_length=300, blank=True)
+    video_file = models.FileField(
+        "上传的视频", upload_to="videos/chapters/", blank=True, max_length=300
+    )
 
     class Meta:
         verbose_name = "教材章节"
@@ -300,8 +304,12 @@ class Section(models.Model):
     content = models.TextField("讲解内容", help_text="一行一段，模板里自动编号")
     exercises = models.JSONField("随堂练习", default=list, blank=True)
     sort = models.PositiveSmallIntegerField("排序", default=0)
-    # 同样只存链接，学生端小节页「相关资料」里给视频讲解卡片，点开在应用内播放；留空用整章视频
+    # 链接或上传视频文件都行；学生端小节页「相关资料」里给视频讲解卡片，点开在应用内播放；
+    # 优先顺序：小节上传的文件 → 小节链接 → 本章上传的文件 → 本章链接
     video_url = models.CharField("视频讲解链接", max_length=300, blank=True)
+    video_file = models.FileField(
+        "上传的视频", upload_to="videos/sections/", blank=True, max_length=300
+    )
 
     class Meta:
         verbose_name = "教材小节"

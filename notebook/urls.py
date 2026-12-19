@@ -82,8 +82,10 @@ urlpatterns = [
     path("library/chapter/<int:pk>/", views.chapter_detail, name="chapter"),
     path("library/chapter/<int:pk>/overview/", views.chapter_overview, name="chapter_overview"),
     path("library/chapter/<int:pk>/video/", views.chapter_video, name="chapter_video"),
+    path("library/chapter/<int:pk>/video/file/", views.chapter_video_file, name="chapter_video_file"),
     path("library/section/<int:pk>/", views.section_detail, name="section"),
     path("library/section/<int:pk>/video/", views.section_video, name="section_video"),
+    path("library/section/<int:pk>/video/file/", views.section_video_file, name="section_video_file"),
     # 文档（试卷）与打印预览
     path("documents/", views.documents, name="documents"),
     path("documents/folders/add/", views.folder_create, name="folder_create"),

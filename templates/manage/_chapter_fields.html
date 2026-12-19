@@ -1,4 +1,4 @@
-{% comment %}章节内容表单：简介、知识点讲解、随堂练习、视频讲解链接（章节名字双击页面标题改，年级/版本在上一级已定）{% endcomment %}
+{% comment %}章节内容表单：简介、知识点讲解、随堂练习、视频讲解链接或上传视频文件（章节名字双击页面标题改，年级/版本在上一级已定）{% endcomment %}
 <input type="hidden" name="chapter_id" value="{{ chapter.pk }}">
 <div class="mg-form-grid">
   <div class="field mg-span-2">
@@ -14,8 +14,17 @@
     <textarea class="input" name="exercises" rows="3" placeholder="每行一题：题干 | 答案 | 解析（答案、解析可以留空）">{{ chapter.exercises_text }}</textarea>
   </div>
   <div class="field mg-span-2">
-    <label>视频讲解链接</label>
-    <input class="input" name="video_url" value="{{ chapter.video_url }}" placeholder="B 站 / 腾讯视频 / 优酷链接或 mp4 直链，学生端在应用里直接播放（选填）">
+    <label>视频讲解链接（选填）</label>
+    <input class="input" name="video_url" value="{{ chapter.video_url }}" placeholder="B 站 / 腾讯视频 / 优酷链接或 mp4 直链，学生端在应用里直接播放">
+  </div>
+  <div class="field mg-span-2">
+    <label>或者直接上传视频文件（更稳，离线也能看，优先播它）</label>
+    <input class="input mg-file-input" type="file" name="video_file" accept="video/mp4,video/webm,video/quicktime,video/ogg,.mp4,.webm,.mov,.m4v,.ogv">
+    <p class="mg-video-tip">支持 mp4 / webm / mov / m4v / ogv，单个不超过 300MB；传了文件就不用再填上面的链接，学生端在应用里直接播。</p>
+    {% if chapter.video_file %}
+      <p class="mg-video-current">已上传：{{ chapter.video_file.name }}</p>
+      <label class="mg-video-remove"><input type="checkbox" name="remove_video_file" value="1"> 移除已上传的视频</label>
+    {% endif %}
   </div>
   <div class="field">
     <label>排序</label>

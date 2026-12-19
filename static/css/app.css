@@ -2851,3 +2851,15 @@ details[open] > summary .mg-caret { transform: rotate(180deg); }
   margin: 12px 4px 0; font-size: 12px; color: var(--muted); line-height: 1.6;
 }
 .video-tip .ico { width: 15px; height: 15px; flex: 0 0 auto; margin-top: 1px; color: var(--brand-600); }
+
+/* 资料录入 · 上传视频文件：文件选择框 / 提示 / 已上传提示 / 移除勾选 */
+.mg-file-input { padding: 8px 10px; font-size: 12px; line-height: 1.5; }
+.mg-file-input::file-selector-button {
+  border: 0; margin-right: 10px; padding: 7px 12px; border-radius: 9px;
+  background: var(--brand-100); color: var(--brand-700);
+  font-weight: 700; font-size: 12px; cursor: pointer;
+}
+.mg-video-tip { margin: 6px 0 0; font-size: 11px; color: #a08fb8; line-height: 1.6; }
+.mg-video-current { margin: 7px 0 0; font-size: 11.5px; color: #6f5fa0; line-height: 1.6; word-break: break-all; }
+.mg-video-remove { display: inline-flex; align-items: center; gap: 6px; margin-top: 6px; font-size: 11.5px; font-weight: 600; color: #b04a4a; }
+.mg-video-remove input { width: 14px; height: 14px; margin: 0; accent-color: #d94545; }

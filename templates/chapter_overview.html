@@ -21,7 +21,7 @@
 <div class="chips" style="margin:10px 0 16px;">
   <span class="chip" style="pointer-events:none;">{{ chapter.paragraphs|length }} 条知识点</span>
   <span class="chip" style="pointer-events:none;">{{ chapter.exercise_count }} 道练习</span>
-  {% if chapter.video_url %}<span class="chip" style="pointer-events:none;">有视频讲解</span>{% endif %}
+  {% if video %}<span class="chip" style="pointer-events:none;">有视频讲解</span>{% endif %}
 </div>
 
 {% if chapter.summary %}

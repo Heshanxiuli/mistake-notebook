@@ -11,6 +11,7 @@
 
 import json
 import base64
+import mimetypes
 import os
 import re
 import secrets
@@ -31,7 +32,7 @@ from django.db.models import Count, ProtectedError, Q
 from django.core.files.base import ContentFile
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.mail import EmailMessage
-from django.http import FileResponse, Http404, HttpResponse, JsonResponse
+from django.http import FileResponse, Http404, HttpResponse, JsonResponse, StreamingHttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -1013,6 +1014,17 @@ def tag_rename(request, pk):
 
 # ---------------------------------------------------------------- 各科资料（教材章节）
 _VIDEO_FILE_EXTS = (".mp4", ".webm", ".ogv", ".ogg", ".mov", ".m4v")
+# 后台上传本地视频：支持的扩展名、单个文件大小上限、扩展名对应的 Content-Type
+_VIDEO_UPLOAD_EXTS = (".mp4", ".webm", ".mov", ".m4v", ".ogv", ".ogg")
+_VIDEO_UPLOAD_LIMIT = 300 * 1024 * 1024
+_VIDEO_CONTENT_TYPES = {
+    ".mp4": "video/mp4",
+    ".m4v": "video/mp4",
+    ".webm": "video/webm",
+    ".mov": "video/quicktime",
+    ".ogv": "video/ogg",
+    ".ogg": "video/ogg",
+}
 # 小节名字自己带了序号（「1.1 分数乘整数」「1.1计算机的基础认识」「一、」「第1节」），就不再叠一层自动编号
 _NUMBERED_TITLE_RE = re.compile(
     r"^\s*(?:\d+(?:\.\d+)+\s*|\d+\s*[、.．)）]|[一二三四五六七八九十]+、|第\s*[一二三四五六七八九十\d]+\s*[节讲课章单元])"
@@ -1079,6 +1091,113 @@ def _video_embed(url):
     return {"kind": "link", "src": raw, "url": raw}
 
 
+def _video_upload_error(upload):
+    """校验刚上传的视频文件；没问题返回 ""，有问题返回给管理员看的提示。"""
+    if not upload:
+        return ""
+    name = (upload.name or "").lower()
+    if not name.endswith(_VIDEO_UPLOAD_EXTS):
+        return "视频只支持 mp4 / webm / mov / m4v / ogv / ogg 格式，换一个文件再传吧"
+    if upload.size and upload.size > _VIDEO_UPLOAD_LIMIT:
+        return "视频文件太大了（单个不超过 300MB），压缩一下或者剪短一点再传吧"
+    return ""
+
+
+def _apply_video_upload(instance, request):
+    """把后台表单里上传的视频落盘；勾了「移除已上传的视频」就删掉旧文件。返回有没有变动。"""
+    upload = request.FILES.get("video_file")
+    if upload:
+        old = instance.video_file.name if instance.video_file else ""
+        storage = instance.video_file.storage if instance.video_file else None
+        instance.video_file = upload
+        instance.save(update_fields=["video_file"])
+        if old and storage:
+            try:
+                storage.delete(old)
+            except OSError:
+                pass
+        return True
+    if request.POST.get("remove_video_file") == "1" and instance.video_file:
+        old = instance.video_file.name
+        storage = instance.video_file.storage
+        instance.video_file = ""
+        instance.save(update_fields=["video_file"])
+        try:
+            storage.delete(old)
+        except OSError:
+            pass
+        return True
+    return False
+
+
+def _chapter_video(chapter):
+    """整章视频：优先播后台上传的本地视频文件（站内、离线也能看），没有再退回视频链接。"""
+    if chapter.video_file:
+        return {
+            "kind": "file",
+            "src": reverse("notebook:chapter_video_file", args=[chapter.pk]),
+            "url": "",
+        }
+    if chapter.video_url:
+        return _video_embed(chapter.video_url)
+    return None
+
+
+def _stream_field_file(request, field_file):
+    """把上传到 MEDIA_ROOT 的视频文件以流的形式吐给浏览器（支持 Range，能拖进度条）。"""
+    name = field_file.name
+    try:
+        size = field_file.storage.size(name)
+    except (OSError, FileNotFoundError):
+        raise Http404("视频文件不存在")
+    ext = os.path.splitext(name)[1].lower()
+    content_type = (
+        _VIDEO_CONTENT_TYPES.get(ext) or mimetypes.guess_type(name)[0] or "application/octet-stream"
+    )
+    range_header = (request.headers.get("Range") or "").strip()
+    start, end = 0, size - 1
+    status = 200
+    if range_header.startswith("bytes=") and size > 0:
+        spec = range_header[len("bytes="):].split(",")[0].strip()
+        m = re.match(r"^(\d*)-(\d*)$", spec)
+        if m and (m.group(1) or m.group(2)):
+            if m.group(1):
+                start = int(m.group(1))
+                end = int(m.group(2)) if m.group(2) else size - 1
+            else:
+                length = int(m.group(2))
+                start = max(size - length, 0)
+                end = size - 1
+            if start >= size or start > end:
+                resp = HttpResponse(status=416)
+                resp["Content-Range"] = f"bytes */{size}"
+                return resp
+            end = min(end, size - 1)
+            status = 206
+    length = max(end - start + 1, 0)
+    if request.method == "HEAD":
+        resp = HttpResponse(status=status)
+    else:
+        def _chunks():
+            with field_file.storage.open(name, "rb") as fh:
+                fh.seek(start)
+                remain = length
+                while remain > 0:
+                    chunk = fh.read(min(64 * 1024, remain))
+                    if not chunk:
+                        break
+                    remain -= len(chunk)
+                    yield chunk
+
+        resp = StreamingHttpResponse(_chunks(), status=status, content_type=content_type)
+    resp["Content-Length"] = str(length)
+    resp["Accept-Ranges"] = "bytes"
+    resp["Content-Disposition"] = f'inline; filename="{os.path.basename(name)}"'
+    if status == 206:
+        resp["Content-Range"] = f"bytes {start}-{end}/{size}"
+    return resp
+
+
 def _chapter_overview_parts(chapter):
     """章节总览里已经录了哪些东西：有简介 / 知识点 N 条 / 随堂练习 N 道 / 有视频讲解。"""
     filled = []
@@ -1088,7 +1207,7 @@ def _chapter_overview_parts(chapter):
         filled.append(f"知识点 {len(chapter.paragraphs)} 条")
     if chapter.exercise_count:
         filled.append(f"随堂练习 {chapter.exercise_count} 道")
-    if chapter.video_url:
+    if chapter.video_file or chapter.video_url:
         filled.append("有视频讲解")
     return filled
 
@@ -1207,7 +1326,7 @@ def chapter_overview(request, pk):
     后台把视频放进了「章节总览」里，学生端也不再在章节页单独挂一张视频面板。
     """
     chapter = get_object_or_404(Chapter.objects.select_related("subject"), pk=pk)
-    video = _video_embed(chapter.video_url) if chapter.video_url else None
+    video = _chapter_video(chapter)
     return render(
         request,
         "chapter_overview.html",
@@ -1223,7 +1342,8 @@ def chapter_overview(request, pk):
 def chapter_video(request, pk):
     """应用内视频播放页：整章视频（B 站等内嵌 iframe，mp4 直链用 <video> 原生播放）。"""
     chapter = get_object_or_404(Chapter.objects.select_related("subject"), pk=pk)
-    if not chapter.video_url:
+    video = _chapter_video(chapter)
+    if not video:
         messages.info(request, "这一章还没有配视频讲解")
         return redirect("notebook:chapter_overview", pk=chapter.pk)
 
@@ -1241,7 +1361,7 @@ def chapter_video(request, pk):
         "video.html",
         {
             "active_tab": "home",
-            "video": _video_embed(chapter.video_url),
+            "video": video,
             "video_title": f"{chapter.title} · 视频讲解",
             "video_crumb": f"{chapter.subject.name} · {chapter.grade} · {chapter.get_version_display()}",
             "video_source": "章节总览 · 视频讲解",
@@ -1258,26 +1378,66 @@ def section_video(request, pk):
         Section.objects.select_related("chapter", "chapter__subject"), pk=pk
     )
     chapter = section.chapter
-    url = section.video_url or chapter.video_url
-    if not url:
+    # 优先顺序：小节上传的文件 → 小节链接 → 本章上传的文件 → 本章链接
+    if section.video_file:
+        video = {
+            "kind": "file",
+            "src": reverse("notebook:section_video_file", args=[section.pk]),
+            "url": "",
+        }
+        source = "小节视频讲解 · 站内上传"
+    elif section.video_url:
+        video = _video_embed(section.video_url)
+        source = "小节视频讲解"
+    elif chapter.video_file:
+        video = {
+            "kind": "file",
+            "src": reverse("notebook:chapter_video_file", args=[chapter.pk]),
+            "url": "",
+        }
+        source = "本章视频讲解 · 站内上传（这一节没单独配，先用整章的）"
+    elif chapter.video_url:
+        video = _video_embed(chapter.video_url)
+        source = "本章视频讲解（这一节没单独配，先用整章的）"
+    else:
         messages.info(request, "这一节还没有配视频讲解，先看文字讲解和随堂练习吧")
         return redirect("notebook:section", pk=section.pk)
-    is_own = bool(section.video_url)
+    is_own = bool(section.video_file or section.video_url)
     return render(
         request,
         "video.html",
         {
             "active_tab": "home",
-            "video": _video_embed(url),
+            "video": video,
             "video_title": (
                 f"{section.title} · 视频讲解" if is_own else f"{chapter.title} · 本章视频讲解"
             ),
             "video_crumb": f"{chapter.subject.name} · {chapter.title} · {section.title}",
-            "video_source": "小节视频讲解" if is_own else "本章视频讲解（这一节没单独配，先用整章的）",
+            "video_source": source,
             "back_url": reverse("notebook:section", args=[section.pk]),
             "back_label": "返回小节",
         },
     )
+
+
+@login_required
+def chapter_video_file(request, pk):
+    """学生端：播放后台上传的整章视频（流式输出，支持 Range 拖进度条）。"""
+    chapter = get_object_or_404(Chapter, pk=pk)
+    if not chapter.video_file:
+        raise Http404("这一章还没有上传视频文件")
+    return _stream_field_file(request, chapter.video_file)
+
+
+@login_required
+def section_video_file(request, pk):
+    """学生端：播放小节上传的视频；小节没传就用本章上传的视频。"""
+    section = get_object_or_404(Section.objects.select_related("chapter"), pk=pk)
+    if section.video_file:
+        return _stream_field_file(request, section.video_file)
+    if section.chapter.video_file:
+        return _stream_field_file(request, section.chapter.video_file)
+    raise Http404("这一节还没有上传视频文件")
 
 
 @login_required
@@ -1317,6 +1477,8 @@ def section_detail(request, pk):
             "next": sections[index + 1] if index + 1 < len(sections) else None,
             "prev_no": f"{chapter_no}.{index}" if index > 0 else "",
             "next_no": f"{chapter_no}.{index + 2}" if index + 1 < len(sections) else "",
+            "has_section_video": bool(section.video_file or section.video_url),
+            "has_chapter_video": bool(chapter.video_file or chapter.video_url),
         },
     )
 
@@ -3346,7 +3508,7 @@ def manage_version(request, pk, grade, version):
         kp_count = sum(len(s.paragraphs) for s in sections) or len(chapter.paragraphs)
         ex_count = sum(s.exercise_count for s in sections) or chapter.exercise_count
         parts = [f"{len(sections)} 小节" if sections else "还没小节", f"{kp_count} 知识点", f"{ex_count} 练习"]
-        if chapter.video_url:
+        if chapter.video_file or chapter.video_url:
             parts.append("有视频")
         rows.append(
             _lib_row(
@@ -3388,7 +3550,7 @@ def manage_chapter(request, pk):
         filled.append(f"知识点 {len(chapter.paragraphs)} 条")
     if chapter.exercises:
         filled.append(f"随堂练习 {len(chapter.exercises)} 道")
-    if chapter.video_url:
+    if chapter.video_file or chapter.video_url:
         filled.append("有视频")
     if filled:
         overview_meta = " · ".join(filled) + " · 点进来修改"
@@ -3397,7 +3559,7 @@ def manage_chapter(request, pk):
     rows = []
     for section in chapter.sections.all().order_by("sort", "id"):
         meta = f"{len(section.paragraphs)} 讲 · {section.exercise_count} 练"
-        if section.video_url:
+        if section.video_file or section.video_url:
             meta += " · 有视频"
         rows.append(
             _lib_row(
@@ -3932,6 +4094,10 @@ def manage_chapter_save(request):
     if video_url is None:
         messages.error(request, "视频讲解链接要以 http:// 或 https:// 开头")
         return redirect(back)
+    upload_err = _video_upload_error(request.FILES.get("video_file"))
+    if upload_err:
+        messages.error(request, upload_err)
+        return redirect(back)
     dup = Chapter.objects.filter(subject=subject, version=version, grade=grade, title=title)
     if chapter:
         dup = dup.exclude(pk=chapter.pk)
@@ -3957,9 +4123,11 @@ def manage_chapter_save(request):
         for key, value in fields.items():
             setattr(chapter, key, value)
         chapter.save()
+        _apply_video_upload(chapter, request)
         messages.success(request, f"章节「{title}」的内容已保存")
         return redirect("notebook:manage_chapter_overview", pk=chapter.pk)
     chapter = Chapter.objects.create(subject=subject, **fields)
+    _apply_video_upload(chapter, request)
     messages.success(request, f"已添加章节「{title}」，可以在章节里继续添加小节")
     return redirect("notebook:manage_version", pk=subject.pk, grade=grade, version=version)
 
@@ -4065,6 +4233,10 @@ def manage_section_save(request):
     if video_url is None:
         messages.error(request, "视频讲解链接要以 http:// 或 https:// 开头")
         return redirect(back)
+    upload_err = _video_upload_error(request.FILES.get("video_file"))
+    if upload_err:
+        messages.error(request, upload_err)
+        return redirect(back)
     dup = Section.objects.filter(chapter=chapter, title=title)
     if section:
         dup = dup.exclude(pk=section.pk)
@@ -4084,9 +4256,11 @@ def manage_section_save(request):
         for key, value in fields.items():
             setattr(section, key, value)
         section.save()
+        _apply_video_upload(section, request)
         messages.success(request, f"小节「{title}」的知识内容已保存")
         return redirect("notebook:manage_section", pk=section.pk)
-    Section.objects.create(chapter=chapter, **fields)
+    section = Section.objects.create(chapter=chapter, **fields)
+    _apply_video_upload(section, request)
     messages.success(request, f"已给「{chapter.title}」添加小节「{title}」")
     return redirect("notebook:manage_chapter", pk=chapter.pk)
 

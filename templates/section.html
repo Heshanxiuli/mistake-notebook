@@ -59,7 +59,7 @@
 
 <section class="panel">
   <h3 class="panel-title"><span class="dot-p"></span>相关资料</h3>
-  {% if section.video_url %}
+  {% if has_section_video %}
     <a class="video-card" href="{% url 'notebook:section_video' section.pk %}">
       <span class="video-play"><svg class="ico"><use href="#i-play"/></svg></span>
       <span class="video-info">
@@ -68,7 +68,7 @@
       </span>
       <svg class="ico"><use href="#i-next"/></svg>
     </a>
-  {% elif chapter.video_url %}
+  {% elif has_chapter_video %}
     <a class="video-card" href="{% url 'notebook:chapter_video' chapter.pk %}?from=section&amp;sid={{ section.pk }}">
       <span class="video-play"><svg class="ico"><use href="#i-play"/></svg></span>
       <span class="video-info">
