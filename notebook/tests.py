@@ -1315,6 +1315,9 @@ class LibraryTests(BaseSetUp):
         self.assertContains(resp, "分数乘法")
         self.assertContains(resp, "人教版")
         self.assertNotContains(resp, "圆的认识（一）")
+        # 资料列表页不显示底部导航栏（和章节 / 小节 / 总览 / 视频页一致），内容照旧
+        self.assertNotContains(resp, 'class="tabbar"')
+        self.assertContains(resp, "六年级上学期 · 人教版")
 
     def test_library_switch_version(self):
         self.login()

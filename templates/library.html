@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% block bodyclass %}no-tabbar{% endblock %}
 {% block title %}{{ subject.name }}资料 · 教材同步{% endblock %}
 
 {% block header %}
@@ -73,3 +74,5 @@
   </div>
 {% endif %}
 {% endblock %}
+
+{% block tabbar %}{% endblock %}
