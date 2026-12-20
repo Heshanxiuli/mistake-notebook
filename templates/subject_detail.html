@@ -4,7 +4,7 @@
 
 {% block header %}
 <header class="appbar center">
-  <a class="back" href="{% if mode == 'select' %}{% url 'notebook:subject_detail' subject.id %}{% else %}{% url 'notebook:notebook' %}{% endif %}" aria-label="返回">
+  <a class="back" href="{% if add_mode %}{{ add_back_url }}{% elif mode == 'select' %}{% url 'notebook:subject_detail' subject.id %}{% else %}{% url 'notebook:notebook' %}{% endif %}" aria-label="返回">
     <svg class="ico"><use href="#i-back"/></svg>
   </a>
   <h2 class="appbar-title">{% if mode == 'select' %}请选择错题{% else %}错题打印{% endif %}</h2>
@@ -18,11 +18,24 @@
 
 {% block content %}
 <p class="small muted" style="margin:0 4px 4px;">{{ subject.name }} · 共 {{ count }} 道错题</p>
+{% if add_mode %}
+  <p class="small add-target-tip">选好后加到《{{ add_paper.title }}》的「{{ add_bucket_name }}」分组末尾</p>
+{% endif %}
 
 {% if groups %}
   {% if mode == 'select' %}
-    <form id="pick-form" method="post" action="{% url 'notebook:paper_create' %}">
+    <form id="pick-form" method="post"
+          action="{% if add_mode %}{% url 'notebook:paper_group_pick' add_paper.pk %}{% else %}{% url 'notebook:paper_create' %}{% endif %}"
+          {% if add_mode %}data-add-mode="1"{% endif %}>
       {% csrf_token %}
+      {% if add_mode %}
+        <input type="hidden" name="bucket" value="{{ add_bucket }}">
+        <input type="hidden" name="bname" value="{{ add_bucket_name }}">
+        <input type="hidden" name="group" value="{{ group }}">
+        <input type="hidden" name="sort" value="{{ sort }}">
+        {% if request.GET.from %}<input type="hidden" name="from" value="{{ request.GET.from }}">{% endif %}
+        {% if request.GET.back %}<input type="hidden" name="back" value="{{ request.GET.back }}">{% endif %}
+      {% endif %}
   {% endif %}
 
     {% for group in groups %}
@@ -90,7 +103,7 @@
         <svg class="ico"><use href="#i-check"/></svg>
         已选错题 <b id="picked">0</b>
       </span>
-      <button class="btn btn-ghost" type="submit" form="pick-form">生成错题练习</button>
+      <button class="btn btn-ghost" type="submit" form="pick-form">{% if add_mode %}加入错题练习{% else %}生成错题练习{% endif %}</button>
     </div>
   {% else %}
     <div class="float-bar no-tab single">
@@ -101,11 +114,19 @@
     </div>
   {% endif %}
 {% else %}
-  <div class="empty">
-    <svg class="ico"><use href="#i-book"/></svg>
-    <p>{{ subject.name }}还没有错题<br>拍一张就开始整理吧</p>
-    <a class="btn btn-primary" href="{% url 'notebook:mistake_create' %}">去录入错题</a>
-  </div>
+  {% if add_mode %}
+    <div class="empty">
+      <svg class="ico"><use href="#i-book"/></svg>
+      <p>这个科目没有可以再加的错题了<br>错题本里的题都已经在这份练习里</p>
+      <a class="btn btn-primary" href="{{ add_back_url }}">回到打印预览</a>
+    </div>
+  {% else %}
+    <div class="empty">
+      <svg class="ico"><use href="#i-book"/></svg>
+      <p>{{ subject.name }}还没有错题<br>拍一张就开始整理吧</p>
+      <a class="btn btn-primary" href="{% url 'notebook:mistake_create' %}">去录入错题</a>
+    </div>
+  {% endif %}
 {% endif %}
 {% endblock %}
 

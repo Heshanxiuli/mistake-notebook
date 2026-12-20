@@ -40,7 +40,7 @@ from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.clickjacking import xframe_options_sameorigin
 from django.views.decorators.http import require_POST
 
-from .ai_answers import answer_of, build_answers
+from .ai_answers import answer_of, build_answers, generate_for, split_user_answer
 from .export import (
     apply_layout,
     flatten_groups,
@@ -287,14 +287,52 @@ def notebook(request):
 
 @login_required
 def subject_detail(request, subject_id):
-    """错题打印：某科目错题按日期分组；?mode=select 进入选题组卷。"""
+    """错题打印：某科目错题按日期分组；?mode=select 进入选题组卷。
+
+    带 add_paper 时是打印预览「分组与排序」里点某组加号过来的：列出这个科目下
+    还没放进那份练习的错题，底部按钮变成「加入错题练习」。
+    """
     subject = get_object_or_404(Subject, pk=subject_id)
     grade = current_grade(request.user)
+    mode = request.GET.get("mode", "print")
+    group = request.GET.get("group", "order")
+    if group not in ("order", "type", "tag"):
+        group = "order"
+    sort = request.GET.get("sort", "added")
+    if sort not in ("added", "easy"):
+        sort = "added"
+
     qs = (
         request.user.mistakes.filter(subject=subject, grade=grade)
         .prefetch_related("tags")
         .order_by("-created_at")
     )
+    add_paper = None
+    add_bucket = 0
+    add_bucket_name = ""
+    add_back_url = ""
+    if mode == "select" and request.GET.get("add_paper", "").isdigit():
+        add_paper = get_object_or_404(
+            Paper, pk=int(request.GET["add_paper"]), owner=request.user
+        )
+        if not add_paper.subject_id:
+            messages.error(request, "这份练习还没有科目，没法按科目加题")
+            return redirect("notebook:paper_print", pk=add_paper.pk)
+        if add_paper.subject_id != subject.id:
+            target = reverse("notebook:subject_detail", args=[add_paper.subject_id])
+            return redirect(f"{target}?{request.GET.urlencode()}")
+        add_back_url = _paper_print_url(add_paper, group, sort, request.GET)
+        paper_groups = _paper_groups(add_paper, group, sort)
+        raw_bucket = request.GET.get("bucket", "0")
+        add_bucket = int(raw_bucket) if raw_bucket.isdigit() else 0
+        if add_bucket < 0 or add_bucket >= len(paper_groups):
+            messages.error(request, "这个分组好像已经变了，回打印预览重新点一下加号")
+            return redirect(add_back_url)
+        add_bucket_name = (
+            request.GET.get("bname", "").strip()[:20] or paper_groups[add_bucket]["name"]
+        )
+        qs = qs.exclude(id__in=add_paper.mistakes.values_list("id", flat=True))
+
     groups = group_by_date(qs)
     return render(
         request,
@@ -304,7 +342,14 @@ def subject_detail(request, subject_id):
             "subject": subject,
             "groups": groups,
             "count": qs.count(),
-            "mode": request.GET.get("mode", "print"),
+            "mode": mode,
+            "add_mode": bool(add_paper),
+            "add_paper": add_paper,
+            "add_bucket": add_bucket,
+            "add_bucket_name": add_bucket_name,
+            "add_back_url": add_back_url,
+            "group": group,
+            "sort": sort,
         },
     )
 
@@ -1014,17 +1059,6 @@ def tag_rename(request, pk):
 
 # ---------------------------------------------------------------- 各科资料（教材章节）
 _VIDEO_FILE_EXTS = (".mp4", ".webm", ".ogv", ".ogg", ".mov", ".m4v")
-# 后台上传本地视频：支持的扩展名、单个文件大小上限、扩展名对应的 Content-Type
-_VIDEO_UPLOAD_EXTS = (".mp4", ".webm", ".mov", ".m4v", ".ogv", ".ogg")
-_VIDEO_UPLOAD_LIMIT = 300 * 1024 * 1024
-_VIDEO_CONTENT_TYPES = {
-    ".mp4": "video/mp4",
-    ".m4v": "video/mp4",
-    ".webm": "video/webm",
-    ".mov": "video/quicktime",
-    ".ogv": "video/ogg",
-    ".ogg": "video/ogg",
-}
 # 小节名字自己带了序号（「1.1 分数乘整数」「1.1计算机的基础认识」「一、」「第1节」），就不再叠一层自动编号
 _NUMBERED_TITLE_RE = re.compile(
     r"^\s*(?:\d+(?:\.\d+)+\s*|\d+\s*[、.．)）]|[一二三四五六七八九十]+、|第\s*[一二三四五六七八九十\d]+\s*[节讲课章单元])"
@@ -1091,47 +1125,53 @@ def _video_embed(url):
     return {"kind": "link", "src": raw, "url": raw}
 
 
+# 后台直接上传的视频文件：浏览器 <video> 原生能播的格式；单个上限 300MB
+_VIDEO_UPLOAD_EXTS = (".mp4", ".webm", ".mov", ".m4v", ".ogv", ".ogg")
+_VIDEO_UPLOAD_LIMIT = 300 * 1024 * 1024
+_VIDEO_CONTENT_TYPES = {
+    ".mp4": "video/mp4",
+    ".m4v": "video/mp4",
+    ".webm": "video/webm",
+    ".mov": "video/quicktime",
+    ".ogv": "video/ogg",
+    ".ogg": "video/ogg",
+}
+
+
 def _video_upload_error(upload):
-    """校验刚上传的视频文件；没问题返回 ""，有问题返回给管理员看的提示。"""
+    """检查后台上传的视频文件，合格返回 None，否则返回给学生/管理员看的错误提示。"""
     if not upload:
-        return ""
-    name = (upload.name or "").lower()
-    if not name.endswith(_VIDEO_UPLOAD_EXTS):
-        return "视频只支持 mp4 / webm / mov / m4v / ogv / ogg 格式，换一个文件再传吧"
-    if upload.size and upload.size > _VIDEO_UPLOAD_LIMIT:
-        return "视频文件太大了（单个不超过 300MB），压缩一下或者剪短一点再传吧"
-    return ""
+        return None
+    ext = os.path.splitext(upload.name or "")[1].lower()
+    if ext not in _VIDEO_UPLOAD_EXTS:
+        return "视频只支持 mp4 / webm / mov / m4v / ogv 格式，B 站下载或手机拍的视频建议先转成 mp4 再传"
+    if (upload.size or 0) > _VIDEO_UPLOAD_LIMIT:
+        return f"视频文件太大了（{upload.size / 1024 / 1024:.0f}MB），单个视频请控制在 300MB 以内"
+    return None
 
 
 def _apply_video_upload(instance, request):
-    """把后台表单里上传的视频落盘；勾了「移除已上传的视频」就删掉旧文件。返回有没有变动。"""
-    upload = request.FILES.get("video_file")
-    if upload:
-        old = instance.video_file.name if instance.video_file else ""
-        storage = instance.video_file.storage if instance.video_file else None
-        instance.video_file = upload
+    """把后台表单里上传的视频文件 / 「移除已上传的视频」勾选落到 instance 上（调用前先校验）。
+
+    新传了文件就替换掉旧的（旧文件顺手从磁盘删掉）；勾了移除且没传新文件就清空。
+    """
+    uploaded = request.FILES.get("video_file")
+    storage = instance.video_file.storage if instance.video_file else None
+    old_name = instance.video_file.name if instance.video_file else ""
+    if uploaded is not None:
+        instance.video_file = uploaded
         instance.save(update_fields=["video_file"])
-        if old and storage:
-            try:
-                storage.delete(old)
-            except OSError:
-                pass
-        return True
-    if request.POST.get("remove_video_file") == "1" and instance.video_file:
-        old = instance.video_file.name
-        storage = instance.video_file.storage
+        if old_name and old_name != instance.video_file.name and storage:
+            storage.delete(old_name)
+    elif (request.POST.get("remove_video_file") or "") == "1" and old_name:
         instance.video_file = ""
         instance.save(update_fields=["video_file"])
-        try:
-            storage.delete(old)
-        except OSError:
-            pass
-        return True
-    return False
+        if storage:
+            storage.delete(old_name)
 
 
 def _chapter_video(chapter):
-    """整章视频：优先播后台上传的本地视频文件（站内、离线也能看），没有再退回视频链接。"""
+    """这一章的视频来源：后台上传的视频文件优先（站内、稳定、离线可用），其次才是外部链接。"""
     if chapter.video_file:
         return {
             "kind": "file",
@@ -1144,58 +1184,87 @@ def _chapter_video(chapter):
 
 
 def _stream_field_file(request, field_file):
-    """把上传到 MEDIA_ROOT 的视频文件以流的形式吐给浏览器（支持 Range，能拖进度条）。"""
-    name = field_file.name
+    """把上传的视频按支持 Range（能拖进度条）的方式流式返回给 <video>。"""
+    if not field_file:
+        raise Http404("还没有上传视频")
     try:
-        size = field_file.storage.size(name)
-    except (OSError, FileNotFoundError):
+        f = field_file.open("rb")
+    except (FileNotFoundError, ValueError, OSError):
         raise Http404("视频文件不存在")
+    name = field_file.name or ""
     ext = os.path.splitext(name)[1].lower()
     content_type = (
         _VIDEO_CONTENT_TYPES.get(ext) or mimetypes.guess_type(name)[0] or "application/octet-stream"
     )
-    range_header = (request.headers.get("Range") or "").strip()
-    start, end = 0, size - 1
-    status = 200
-    if range_header.startswith("bytes=") and size > 0:
-        spec = range_header[len("bytes="):].split(",")[0].strip()
-        m = re.match(r"^(\d*)-(\d*)$", spec)
-        if m and (m.group(1) or m.group(2)):
-            if m.group(1):
-                start = int(m.group(1))
-                end = int(m.group(2)) if m.group(2) else size - 1
-            else:
-                length = int(m.group(2))
-                start = max(size - length, 0)
-                end = size - 1
-            if start >= size or start > end:
-                resp = HttpResponse(status=416)
-                resp["Content-Range"] = f"bytes */{size}"
-                return resp
-            end = min(end, size - 1)
-            status = 206
-    length = max(end - start + 1, 0)
-    if request.method == "HEAD":
-        resp = HttpResponse(status=status)
-    else:
-        def _chunks():
-            with field_file.storage.open(name, "rb") as fh:
-                fh.seek(start)
-                remain = length
-                while remain > 0:
-                    chunk = fh.read(min(64 * 1024, remain))
-                    if not chunk:
-                        break
-                    remain -= len(chunk)
-                    yield chunk
+    try:
+        size = field_file.size
+    except (FileNotFoundError, ValueError, OSError):
+        size = 0
 
-        resp = StreamingHttpResponse(_chunks(), status=status, content_type=content_type)
-    resp["Content-Length"] = str(length)
+    range_header = (request.headers.get("Range") or "").strip()
+    m = re.match(r"^bytes=(\d*)-(\d*)$", range_header)
+    start, end = 0, max(size - 1, 0)
+    partial = False
+    if m and size > 0 and (m.group(1) or m.group(2)):
+        if m.group(1) == "":
+            # bytes=-N：最后 N 个字节
+            start = max(size - int(m.group(2)), 0)
+            end = size - 1
+        else:
+            start = int(m.group(1))
+            end = min(int(m.group(2)), size - 1) if m.group(2) else size - 1
+        if start >= size or start > end:
+            f.close()
+            resp = HttpResponse(status=416)
+            resp["Content-Range"] = f"bytes */{size}"
+            return resp
+        partial = True
+
+    def chunks():
+        try:
+            f.seek(start)
+            remaining = (end - start + 1) if size else 0
+            while remaining > 0:
+                data = f.read(min(64 * 1024, remaining))
+                if not data:
+                    break
+                remaining -= len(data)
+                yield data
+        finally:
+            f.close()
+
+    if request.method == "HEAD":
+        f.close()
+        resp = HttpResponse(status=206 if partial else 200, content_type=content_type)
+    else:
+        resp = StreamingHttpResponse(chunks(), status=206 if partial else 200, content_type=content_type)
     resp["Accept-Ranges"] = "bytes"
-    resp["Content-Disposition"] = f'inline; filename="{os.path.basename(name)}"'
-    if status == 206:
+    resp["Content-Length"] = str((end - start + 1) if size else 0)
+    resp["Content-Disposition"] = "inline"
+    resp["Cache-Control"] = "private, max-age=3600"
+    if partial:
         resp["Content-Range"] = f"bytes {start}-{end}/{size}"
     return resp
+
+
+@login_required
+def chapter_video_file(request, pk):
+    """学生端播放后台上传到章节里的视频文件（支持 Range）。"""
+    chapter = get_object_or_404(Chapter, pk=pk)
+    if not chapter.video_file:
+        raise Http404("这一章还没有上传视频")
+    return _stream_field_file(request, chapter.video_file)
+
+
+@login_required
+def section_video_file(request, pk):
+    """学生端播放后台上传到小节里的视频文件；小节没传就用本章上传的视频。"""
+    section = get_object_or_404(Section.objects.select_related("chapter"), pk=pk)
+    if section.video_file:
+        return _stream_field_file(request, section.video_file)
+    if section.chapter.video_file:
+        return _stream_field_file(request, section.chapter.video_file)
+    raise Http404("这一节还没有上传视频")
 
 
 def _chapter_overview_parts(chapter):
@@ -1340,7 +1409,7 @@ def chapter_overview(request, pk):
 
 @login_required
 def chapter_video(request, pk):
-    """应用内视频播放页：整章视频（B 站等内嵌 iframe，mp4 直链用 <video> 原生播放）。"""
+    """应用内视频播放页：整章视频（后台上传的文件用 <video> 播放，外部链接内嵌 iframe）。"""
     chapter = get_object_or_404(Chapter.objects.select_related("subject"), pk=pk)
     video = _chapter_video(chapter)
     if not video:
@@ -1373,12 +1442,14 @@ def chapter_video(request, pk):
 
 @login_required
 def section_video(request, pk):
-    """应用内视频播放页：小节视频；小节没配就用本章视频。"""
+    """应用内视频播放页：小节视频；小节没配就用本章视频。
+
+    顺序：小节上传的文件 → 小节视频链接 → 本章上传的文件 → 本章视频链接。
+    """
     section = get_object_or_404(
         Section.objects.select_related("chapter", "chapter__subject"), pk=pk
     )
     chapter = section.chapter
-    # 优先顺序：小节上传的文件 → 小节链接 → 本章上传的文件 → 本章链接
     if section.video_file:
         video = {
             "kind": "file",
@@ -1421,26 +1492,6 @@ def section_video(request, pk):
 
 
 @login_required
-def chapter_video_file(request, pk):
-    """学生端：播放后台上传的整章视频（流式输出，支持 Range 拖进度条）。"""
-    chapter = get_object_or_404(Chapter, pk=pk)
-    if not chapter.video_file:
-        raise Http404("这一章还没有上传视频文件")
-    return _stream_field_file(request, chapter.video_file)
-
-
-@login_required
-def section_video_file(request, pk):
-    """学生端：播放小节上传的视频；小节没传就用本章上传的视频。"""
-    section = get_object_or_404(Section.objects.select_related("chapter"), pk=pk)
-    if section.video_file:
-        return _stream_field_file(request, section.video_file)
-    if section.chapter.video_file:
-        return _stream_field_file(request, section.chapter.video_file)
-    raise Http404("这一节还没有上传视频文件")
-
-
-@login_required
 def section_detail(request, pk):
     """小节详情：知识点讲解 + 随堂练习（点开看答案）+ 相关资料占位。"""
     section = get_object_or_404(
@@ -1473,12 +1524,12 @@ def section_detail(request, pk):
             "section": section,
             "section_no": section_no,
             "section_heading": section_heading,
+            "has_section_video": bool(section.video_file or section.video_url),
+            "has_chapter_video": bool(chapter.video_file or chapter.video_url),
             "prev": sections[index - 1] if index > 0 else None,
             "next": sections[index + 1] if index + 1 < len(sections) else None,
             "prev_no": f"{chapter_no}.{index}" if index > 0 else "",
             "next_no": f"{chapter_no}.{index + 2}" if index + 1 < len(sections) else "",
-            "has_section_video": bool(section.video_file or section.video_url),
-            "has_chapter_video": bool(chapter.video_file or chapter.video_url),
         },
     )
 
@@ -1796,6 +1847,44 @@ def _back_query(user, params):
     return ""
 
 
+def _paper_query_params(paper, group, sort, params=None):
+    """打印预览的查询参数：分组方式、组内排序，外加 from/back 来源。"""
+    q = {"group": group, "sort": sort}
+    if params is not None:
+        source, folder = _back_source(paper.owner, params)
+        if source == "traces":
+            q["from"] = "traces"
+        elif folder:
+            q["from"] = "folder"
+            q["back"] = str(folder.pk)
+    return q
+
+
+def _paper_print_url(paper, group, sort, params=None):
+    q = _paper_query_params(paper, group, sort, params)
+    return reverse("notebook:paper_print", args=[paper.pk]) + "?" + urlencode(q)
+
+
+def _paper_add_url(paper, bucket, bucket_name, group, sort, params=None):
+    """打印预览某分组右边「＋」的地址：跳到选题页，挑完接在这组题后面。"""
+    q = {
+        "mode": "select",
+        "add_paper": str(paper.pk),
+        "bucket": str(bucket),
+        "bname": bucket_name,
+        "group": group,
+        "sort": sort,
+    }
+    if params is not None:
+        source, folder = _back_source(paper.owner, params)
+        if source == "traces":
+            q["from"] = "traces"
+        elif folder:
+            q["from"] = "folder"
+            q["back"] = str(folder.pk)
+    return reverse("notebook:subject_detail", args=[paper.subject_id]) + "?" + urlencode(q)
+
+
 def _paper_layout(paper, mode):
     """取这张卷子当前分组方式下手工拖过的版式，没有就返回空。"""
     layout = paper.group_layout or {}
@@ -1890,6 +1979,173 @@ def paper_group_add(request, pk):
 
 @login_required
 @require_POST
+def paper_group_pick(request, pk):
+    """分组右边「＋」→ 选题页「加入错题练习」：把挑中的错题接在该分组题目后面。"""
+    paper = get_object_or_404(
+        Paper.objects.select_related("subject"), pk=pk, owner=request.user
+    )
+    group = request.POST.get("group", "order")
+    if group not in ("order", "type", "tag"):
+        group = "order"
+    sort = request.POST.get("sort", "added")
+    if sort not in ("added", "easy"):
+        sort = "added"
+    add_back_url = _paper_print_url(paper, group, sort, request.POST)
+
+    def back_to_pick():
+        if not paper.subject_id:
+            return redirect(add_back_url)
+        q = {
+            "mode": "select",
+            "add_paper": str(paper.pk),
+            "bucket": request.POST.get("bucket", "0"),
+            "bname": request.POST.get("bname", ""),
+            "group": group,
+            "sort": sort,
+        }
+        source, folder = _back_source(paper.owner, request.POST)
+        if source == "traces":
+            q["from"] = "traces"
+        elif folder:
+            q["from"] = "folder"
+            q["back"] = str(folder.pk)
+        return redirect(
+            reverse("notebook:subject_detail", args=[paper.subject_id]) + "?" + urlencode(q)
+        )
+
+    ids = [int(i) for i in request.POST.getlist("ids") if str(i).isdigit()]
+    if not ids:
+        messages.warning(request, "先勾选要加的错题，再点「加入错题练习」")
+        return back_to_pick()
+
+    candidates = Mistake.objects.filter(
+        id__in=ids, owner=request.user, grade=current_grade(request.user)
+    )
+    if paper.subject_id:
+        candidates = candidates.filter(subject_id=paper.subject_id)
+    candidates = candidates.exclude(id__in=paper.mistakes.values_list("id", flat=True))
+    by_id = {m.id: m for m in candidates}
+    picked = []
+    for mid in ids:
+        mistake = by_id.get(mid)
+        if mistake and mistake not in picked:
+            picked.append(mistake)
+    if not picked:
+        messages.info(request, "选的题都已经在这份练习里了")
+        return back_to_pick()
+
+    layout = [
+        {"name": bucket["name"], "ids": [item.id for item in bucket["items"]]}
+        for bucket in _paper_groups(paper, group, sort)
+    ]
+    raw_bucket = request.POST.get("bucket", "0")
+    bucket_index = int(raw_bucket) if str(raw_bucket).isdigit() else -1
+    wanted = request.POST.get("bname", "").strip()[:20]
+    target = None
+    if wanted:
+        for i, bucket in enumerate(layout):
+            if bucket["name"] == wanted:
+                target = i
+                break
+    if target is None and 0 <= bucket_index < len(layout):
+        target = bucket_index
+    if target is None:
+        messages.error(request, "这个分组好像已经变了，回打印预览重新点一下加号")
+        return redirect(add_back_url)
+
+    for mistake in picked:
+        if mistake.id not in layout[target]["ids"]:
+            layout[target]["ids"].append(mistake.id)
+
+    paper.mistakes.add(*picked)
+    paper.group_layout = {"mode": group, "groups": layout}
+    paper.note = f"{paper.mistakes.count()} 道错题"
+    update_fields = ["group_layout", "note"]
+
+    # 之前生成过答案的卷子：给新加的题顺手补上答案，答案区题号才不会对不上
+    if paper.answer_mode != "none" and paper.answers:
+        answers = dict(paper.answers)
+        changed = False
+        for mistake in picked:
+            if str(mistake.id) in answers:
+                continue
+            if paper.answer_mode == "custom" and (mistake.answer or "").strip():
+                head, tail = split_user_answer(mistake.answer)
+                extra = (mistake.analysis or "").strip()
+                answers[str(mistake.id)] = {
+                    "answer": head,
+                    "analysis": "\n".join(part for part in (tail, extra) if part),
+                    "source": "user",
+                    "engine": "user",
+                }
+            else:
+                answers[str(mistake.id)] = generate_for(mistake)
+            changed = True
+        if changed:
+            paper.answers = answers
+            update_fields.append("answers")
+
+    paper.save(update_fields=update_fields)
+    DocTrace.objects.filter(owner=paper.owner, paper=paper, kind="paper").update(
+        detail=paper.note
+    )
+    messages.success(
+        request,
+        f"已把 {len(picked)} 道题加到「{layout[target]['name']}」后面",
+    )
+    return redirect(add_back_url)
+
+
+@login_required
+@require_POST
+def paper_group_remove(request, pk):
+    """分组题号上的「－」：确认后把这道题从练习里删掉，版式与答案缓存一起清。"""
+    paper = get_object_or_404(Paper, pk=pk, owner=request.user)
+    try:
+        payload = json.loads(request.body.decode("utf-8") or "{}")
+    except (ValueError, UnicodeDecodeError):
+        return JsonResponse({"ok": False, "error": "数据格式不对"}, status=400)
+    try:
+        mistake_id = int(payload.get("id"))
+    except (TypeError, ValueError):
+        return JsonResponse({"ok": False, "error": "题号不对"}, status=400)
+
+    mistake = paper.mistakes.filter(pk=mistake_id).first()
+    if not mistake:
+        return JsonResponse({"ok": False, "error": "这道题已经不在练习里了"}, status=404)
+
+    paper.mistakes.remove(mistake)
+    layout = paper.group_layout
+    if isinstance(layout, dict) and layout.get("groups"):
+        groups = []
+        for bucket in layout["groups"]:
+            if not isinstance(bucket, dict):
+                continue
+            ids = []
+            for raw in bucket.get("ids") or []:
+                try:
+                    if int(raw) == mistake_id:
+                        continue
+                except (TypeError, ValueError):
+                    continue
+                ids.append(raw)
+            groups.append({"name": bucket.get("name", ""), "ids": ids})
+        paper.group_layout = {"mode": layout.get("mode"), "groups": groups}
+    answers = paper.answers
+    if isinstance(answers, dict) and str(mistake_id) in answers:
+        answers = dict(answers)
+        answers.pop(str(mistake_id), None)
+        paper.answers = answers
+    paper.note = f"{paper.mistakes.count()} 道错题"
+    paper.save(update_fields=["group_layout", "answers", "note"])
+    DocTrace.objects.filter(owner=paper.owner, paper=paper, kind="paper").update(
+        detail=paper.note
+    )
+    return JsonResponse({"ok": True, "left": paper.mistakes.count()})
+
+
+@login_required
+@require_POST
 def paper_answers(request, pk):
     """「生成答案」：系统 AI 生成 / 自定义生成 / 清除答案。
 
@@ -1956,6 +2212,11 @@ def paper_print(request, pk):
         sort = "added"
 
     groups = _paper_groups(paper, group, sort)
+    if paper.subject_id:
+        for index, bucket in enumerate(groups):
+            bucket["add_url"] = _paper_add_url(
+                paper, index, bucket["name"], group, sort, request.GET
+            )
     items = flatten_groups(groups)
     for index, item in enumerate(items, start=1):
         item.no = index

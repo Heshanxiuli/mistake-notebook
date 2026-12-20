@@ -59,6 +59,13 @@
       if (e.target && e.target.name === "ids") refresh();
     });
 
+    // 从打印预览某分组的「＋」过来：提交后回到预览时自动把排序面板支起来
+    pickForm.addEventListener("submit", function () {
+      if (pickForm.getAttribute("data-add-mode") === "1") {
+        try { sessionStorage.setItem("sort-drawer-open", "1"); } catch (err) {}
+      }
+    });
+
     var selectAll = document.getElementById("select-all");
     if (selectAll) {
       selectAll.addEventListener("click", function () {
@@ -328,6 +335,24 @@
 
   if (drawer) {
     drawer.addEventListener("click", function (e) {
+      var minus = e.target.closest(".group-op-del");
+      if (minus) {
+        e.preventDefault();
+        var group = minus.closest(".sort-group");
+        if (!group) return;
+        var wasOn = group.classList.contains("is-removing");
+        Array.prototype.forEach.call(drawer.querySelectorAll(".sort-group.is-removing"), function (g) {
+          g.classList.remove("is-removing");
+          var b = g.querySelector(".group-op-del");
+          if (b) b.setAttribute("aria-pressed", "false");
+        });
+        if (!wasOn) {
+          group.classList.add("is-removing");
+          minus.setAttribute("aria-pressed", "true");
+          toast("点题号右上角的小减号，就能删掉那道题");
+        }
+        return;
+      }
       var link = e.target.closest(".seg, .radio");
       if (!link) return;
       var href = link.getAttribute("href");
@@ -346,6 +371,11 @@
       return;
     }
     e.preventDefault();
+    var removing = chip.closest(".sort-group.is-removing");
+    if (removing) {
+      askRemoveChip(chip, removing);
+      return;
+    }
     var target = document.getElementById("q-" + chip.getAttribute("data-jump"));
     if (!target) return;
     // 只跳转、不收起面板，面板留着才好接着点别的
@@ -577,6 +607,7 @@
   function watchLongPress(ev) {
     if (ev.button !== undefined && ev.button !== 0) return;
     if (dragState) return;
+    if (ev.target.closest(".group-op") || ev.target.closest(".sort-group.is-removing")) return;
     var chip = ev.target.closest(".num-chip");
     var name = ev.target.closest(".group-name");
     // 拖分组名时搬的是整个分组（连名字带下面那排题号），不是那个 span 本身
@@ -618,6 +649,67 @@
       if (!name) return;
       e.preventDefault();
       startGroupRename(name);
+    });
+  }
+
+  // 某分组点了「－」以后，再点带小减号的题号：先确认，再把这道题从练习里删掉
+  var removeUrl = drawer ? drawer.getAttribute("data-remove-url") : "";
+  var removeDlg = document.getElementById("dlg-remove-q");
+  var removeText = document.getElementById("remove-q-text");
+  var removeOk = document.getElementById("remove-q-ok");
+  var pendingRemove = null;
+
+  function askRemoveChip(chip, group) {
+    if (!removeDlg) return;
+    // 提示条别压在确认弹窗上
+    Array.prototype.forEach.call(document.querySelectorAll(".toast-float"), function (el) { el.remove(); });
+    var no = chip.getAttribute("data-jump") || chip.textContent.trim();
+    var nameEl = group.querySelector(".group-name");
+    var groupName = nameEl ? nameEl.textContent.trim() : "这个分组";
+    pendingRemove = { id: parseInt(chip.getAttribute("data-id"), 10) };
+    if (removeText) {
+      removeText.textContent =
+        "把第 " + no + " 题从「" + groupName + "」里删掉？卷面里的这道题和对应答案会一起删掉，错题本里的原题还在。";
+    }
+    removeDlg.hidden = false;
+  }
+
+  if (removeDlg) {
+    removeDlg.addEventListener("click", function (e) {
+      if (e.target === removeDlg || e.target.closest("[data-close]")) {
+        removeDlg.hidden = true;
+        pendingRemove = null;
+      }
+    });
+  }
+
+  if (removeOk && removeDlg) {
+    removeOk.addEventListener("click", function () {
+      if (!pendingRemove || !removeUrl) return;
+      var target = pendingRemove;
+      removeOk.disabled = true;
+      fetch(removeUrl, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: {
+          "Content-Type": "application/json",
+          "X-CSRFToken": csrfToken(),
+          "X-Requested-With": "fetch"
+        },
+        body: JSON.stringify({ id: target.id, mode: currentMode() })
+      })
+        .then(function (r) { return r.json(); })
+        .then(function (data) {
+          if (!data.ok) throw new Error(data.error || "删除失败");
+          removeDlg.hidden = true;
+          pendingRemove = null;
+          toast("已从这份练习里删掉这道题");
+          syncSort(location.pathname + location.search, true);
+        })
+        .catch(function (err) {
+          window.alert((err && err.message) || "删除没成功，稍后再试一次");
+        })
+        .then(function () { removeOk.disabled = false; });
     });
   }
 

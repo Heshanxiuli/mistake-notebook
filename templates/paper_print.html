@@ -136,6 +136,7 @@
 <!-- 题型排序：悬浮在左侧的分组与排序面板 -->
 <aside class="sort-drawer" id="sort-drawer" aria-hidden="true"
        data-layout-url="{% url 'notebook:paper_layout' paper.pk %}"
+       data-remove-url="{% url 'notebook:paper_group_remove' paper.pk %}"
        data-mode="{{ group }}">
   <div class="drawer-head">
     <span>分组与排序</span>
@@ -163,20 +164,34 @@
     {% for bucket in groups %}
       <div class="sort-group" data-index="{{ forloop.counter0 }}">
         <span class="group-name" title="双击改名，长按拖动">{{ bucket.name }}</span>
-        <div class="num-chips">
-          {% for item in bucket.items %}
-            <a class="num-chip" href="#q-{{ item.no }}" data-jump="{{ item.no }}"
-               data-id="{{ item.pk }}" draggable="false" title="长按拖动换组或换顺序">{{ item.no }}</a>
-          {% empty %}
-            <span class="chips-hint">把题号拖到这里</span>
-          {% endfor %}
+        <div class="group-row">
+          <div class="num-chips">
+            {% for item in bucket.items %}
+              <a class="num-chip" href="#q-{{ item.no }}" data-jump="{{ item.no }}"
+                 data-id="{{ item.pk }}" draggable="false" title="长按拖动换组或换顺序">{{ item.no }}</a>
+            {% empty %}
+              <span class="chips-hint">把题号拖到这里</span>
+            {% endfor %}
+          </div>
+          <div class="group-ops">
+            {% if bucket.add_url %}
+              <a class="group-op group-op-add" href="{{ bucket.add_url }}"
+                 title="往「{{ bucket.name }}」后面加题" aria-label="往{{ bucket.name }}加题">
+                <svg class="ico"><use href="#i-plus"/></svg>
+              </a>
+            {% endif %}
+            <button class="group-op group-op-del" type="button" aria-pressed="false"
+                    title="从「{{ bucket.name }}」删题" aria-label="从{{ bucket.name }}删题">
+              <svg class="ico"><use href="#i-minus"/></svg>
+            </button>
+          </div>
         </div>
       </div>
     {% empty %}
       <p class="small muted">还没有题目</p>
     {% endfor %}
   </div>
-  <p class="drawer-hint small muted">双击分组名能改名；长按分组名或题号，可以拖着调顺序</p>
+  <p class="drawer-hint small muted">双击分组名能改名；长按分组名或题号，可以拖着调顺序；点每组右边的 ＋ 加题，点 － 再点题号上的小减号能删题</p>
 
   <form class="drawer-add" method="post"
         action="{% url 'notebook:paper_group_add' paper.pk %}?group={{ group }}&amp;sort={{ sort }}{{ extra_qs }}">
@@ -186,6 +201,18 @@
   </form>
 </aside>
 <div class="drawer-mask" id="sort-mask" hidden></div>
+
+<!-- 删题确认 -->
+<div class="dialog" id="dlg-remove-q" hidden>
+  <div class="dialog-card">
+    <h3 class="dialog-title">删除这道题？</h3>
+    <p class="dialog-hint" id="remove-q-text" style="font-size:13px;"></p>
+    <div class="dialog-actions">
+      <button class="btn btn-ghost" type="button" data-close>取消</button>
+      <button class="btn btn-danger" type="button" id="remove-q-ok">确认删除</button>
+    </div>
+  </div>
+</div>
 
 <!-- 格式 · 下载 -->
 <div class="dialog" id="dlg-download" hidden>

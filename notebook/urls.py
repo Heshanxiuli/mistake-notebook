@@ -119,6 +119,16 @@ urlpatterns = [
         name="paper_group_add",
     ),
     path(
+        "papers/<int:pk>/group/pick/",
+        views.paper_group_pick,
+        name="paper_group_pick",
+    ),
+    path(
+        "papers/<int:pk>/group/remove/",
+        views.paper_group_remove,
+        name="paper_group_remove",
+    ),
+    path(
         "papers/<int:pk>/exported/<int:doc_id>/",
         views.paper_exported,
         name="paper_exported",

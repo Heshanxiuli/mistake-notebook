@@ -11,6 +11,7 @@ import shutil
 import tempfile
 from datetime import timedelta
 from unittest import mock
+from urllib.parse import urlencode
 
 from django.contrib.auth.models import User
 from django.core import mail
@@ -2123,7 +2124,9 @@ class PrintPreviewTests(BaseSetUp):
         self.assertLess(html.index("8/9"), html.index("圆的直径"))
 
     def test_sort_panel_shows_drawer_and_chips(self):
-        resp = self.client.get(reverse("notebook:paper_print", args=[self.paper.pk]))
+        resp = self.client.get(
+            reverse("notebook:paper_print", args=[self.paper.pk]), {"group": "type"}
+        )
         self.assertContains(resp, "分组与排序")
         self.assertContains(resp, "按知识点")
         self.assertContains(resp, "由易到难")
@@ -2131,6 +2134,16 @@ class PrintPreviewTests(BaseSetUp):
         self.assertContains(resp, 'data-jump="2"')
         # 题号是链接，必须标 draggable=false，不然长按拖动会被浏览器自带的链接拖拽打断
         self.assertContains(resp, 'draggable="false"')
+        # 每组题号最右边都有「＋ 加题」「－ 删题」两个小圆按钮
+        self.assertContains(resp, 'class="group-op group-op-add"')
+        self.assertContains(resp, 'class="group-op group-op-del"')
+        self.assertContains(
+            resp,
+            f'data-remove-url="{reverse("notebook:paper_group_remove", args=[self.paper.pk])}"',
+        )
+        self.assertContains(resp, f"add_paper={self.paper.pk}")
+        self.assertContains(resp, "bucket=0")
+        self.assertContains(resp, "bucket=1")
 
     def test_layout_saves_group_names_and_order(self):
         url = reverse("notebook:paper_layout", args=[self.paper.pk])
@@ -2306,6 +2319,196 @@ class PrintPreviewTests(BaseSetUp):
         self.assertIn(anon.status_code, (302, 403))
         self.paper.refresh_from_db()
         self.assertEqual(self.paper.group_layout, {})
+
+    def test_group_plus_goes_to_select_page_and_appends_to_group_end(self):
+        """点某组「＋」→ 选题页（按钮叫「加入错题练习」）→ 选中的题接在该组原有题后面。"""
+        extra = self.make_mistake(stem="简便计算：1/2 + 1/3 等于多少", difficulty=3)
+        select_url = reverse("notebook:subject_detail", args=[self.subject.pk]) + "?" + urlencode(
+            {
+                "mode": "select",
+                "add_paper": self.paper.pk,
+                "bucket": 1,
+                "bname": "应用题",
+                "group": "type",
+                "sort": "added",
+            }
+        )
+        page = self.client.get(select_url)
+        self.assertEqual(page.status_code, 200)
+        self.assertContains(page, "加入错题练习")
+        self.assertNotContains(page, "生成错题练习")
+        self.assertContains(page, "选好后加到")
+        # 已经在练习里的两道题不再出现，只剩下还没加的新题
+        self.assertNotContains(page, "8/9")
+        self.assertNotContains(page, "圆的直径")
+        self.assertContains(page, "1/2 + 1/3")
+        self.assertContains(
+            page, f'action="{reverse("notebook:paper_group_pick", args=[self.paper.pk])}"'
+        )
+        self.assertContains(page, 'data-add-mode="1"')
+        self.assertContains(page, f'name="bname" value="应用题"')
+
+        resp = self.client.post(
+            reverse("notebook:paper_group_pick", args=[self.paper.pk]),
+            {
+                "ids": [str(extra.pk)],
+                "bucket": "1",
+                "bname": "应用题",
+                "group": "type",
+                "sort": "added",
+            },
+        )
+        self.assertEqual(resp.status_code, 302)
+        self.assertEqual(
+            resp["Location"],
+            f"{reverse('notebook:paper_print', args=[self.paper.pk])}?group=type&sort=added",
+        )
+        self.paper.refresh_from_db()
+        self.assertEqual(
+            set(self.paper.mistakes.values_list("id", flat=True)),
+            {self.easy.pk, self.hard.pk, extra.pk},
+        )
+        groups = self.paper.group_layout["groups"]
+        self.assertEqual([g["name"] for g in groups], ["计算题", "应用题"])
+        self.assertEqual(groups[0]["ids"], [self.easy.pk])
+        # 新题接在「应用题」原来那 1 道后面
+        self.assertEqual(groups[1]["ids"], [self.hard.pk, extra.pk])
+        self.assertEqual(self.paper.note, "3 道错题")
+
+        preview = self.client.get(resp["Location"]).content.decode()
+        self.assertIn("应用题 · 2", preview)
+        self.assertIn("计算题 · 1", preview)
+        self.assertLess(preview.index("圆的直径"), preview.index("1/2 + 1/3"))
+        self.assertIn("1/2 + 1/3", preview[preview.index('id="q-3"') :])
+        # 回到预览页时自动把排序面板支起来
+        js = open(__import__("django.contrib.staticfiles").contrib.staticfiles.finders.find("js/app.js"), encoding="utf-8").read()
+        self.assertIn("data-add-mode", js)
+
+    def test_group_pick_gives_new_question_an_answer_when_answers_on(self):
+        extra = self.make_mistake(stem="简便计算：1/5 + 1/5 等于多少", answer="2/5", difficulty=3)
+        self.paper.answer_mode = "custom"
+        self.paper.answers = {
+            str(self.easy.pk): {"answer": "2/9", "analysis": "", "source": "ai"},
+            str(self.hard.pk): {"answer": "78.5", "analysis": "", "source": "ai"},
+        }
+        self.paper.save()
+        self.client.post(
+            reverse("notebook:paper_group_pick", args=[self.paper.pk]),
+            {
+                "ids": [str(extra.pk)],
+                "bucket": "0",
+                "bname": "计算题",
+                "group": "type",
+                "sort": "added",
+            },
+        )
+        self.paper.refresh_from_db()
+        self.assertIn(str(extra.pk), self.paper.answers)
+        self.assertEqual(self.paper.answers[str(extra.pk)]["answer"], "2/5")
+        self.assertEqual(self.paper.answers[str(extra.pk)]["source"], "user")
+
+    def test_group_pick_ignores_already_in_paper_and_empty_selection(self):
+        pick_url = reverse("notebook:paper_group_pick", args=[self.paper.pk])
+        base = {"bucket": "1", "bname": "应用题", "group": "type", "sort": "added"}
+        empty = self.client.post(pick_url, base, follow=True)
+        self.assertContains(empty, "先勾选要加的错题")
+        again = self.client.post(pick_url, dict(base, ids=[str(self.easy.pk)]), follow=True)
+        self.assertContains(again, "都已经在这份练习里了")
+        self.paper.refresh_from_db()
+        self.assertEqual(self.paper.mistakes.count(), 2)
+        self.assertEqual(self.paper.group_layout, {})
+
+    def test_group_remove_deletes_question_preview_and_answer(self):
+        self.paper.group_layout = {
+            "mode": "type",
+            "groups": [
+                {"name": "应用题", "ids": [self.hard.pk]},
+                {"name": "计算题", "ids": [self.easy.pk]},
+            ],
+        }
+        self.paper.answer_mode = "ai"
+        self.paper.answers = {
+            str(self.hard.pk): {"answer": "78.5 平方厘米", "analysis": "面积公式", "source": "ai"},
+            str(self.easy.pk): {"answer": "2/9", "analysis": "除以 4 等于乘 1/4", "source": "ai"},
+        }
+        self.paper.save()
+        url = reverse("notebook:paper_print", args=[self.paper.pk])
+        before = self.client.get(url, {"group": "type", "sort": "added"}).content.decode()
+        self.assertIn("圆的直径", before)
+        self.assertIn("78.5 平方厘米", before)
+        self.assertIn("应用题 · 1", before)
+
+        resp = self.client.post(
+            reverse("notebook:paper_group_remove", args=[self.paper.pk]),
+            json.dumps({"id": self.hard.pk, "mode": "type"}),
+            content_type="application/json",
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.json(), {"ok": True, "left": 1})
+        self.paper.refresh_from_db()
+        self.assertEqual(set(self.paper.mistakes.values_list("id", flat=True)), {self.easy.pk})
+        self.assertEqual(self.paper.group_layout["groups"][0]["ids"], [])
+        self.assertEqual(self.paper.group_layout["groups"][1]["ids"], [self.easy.pk])
+        self.assertNotIn(str(self.hard.pk), self.paper.answers)
+        self.assertIn(str(self.easy.pk), self.paper.answers)
+        self.assertEqual(self.paper.note, "1 道错题")
+        # 错题本里的原题还在
+        self.assertTrue(Mistake.objects.filter(pk=self.hard.pk).exists())
+
+        after = self.client.get(url, {"group": "type", "sort": "added"}).content.decode()
+        self.assertNotIn("圆的直径", after)
+        self.assertNotIn("78.5 平方厘米", after)
+        self.assertIn("8/9", after)
+        self.assertIn("2/9", after)
+        self.assertIn("应用题 · 0", after)
+        self.assertIn("计算题 · 1", after)
+        # 剩下的那道题重新编号成第 1 题，没有第 2 题了
+        self.assertIn('<span class="no">1.</span>', after)
+        self.assertNotIn('<span class="no">2.</span>', after)
+        self.assertNotIn('id="q-2"', after)
+
+    def test_group_pick_and_remove_are_private(self):
+        other = User.objects.create_user(username="other", password="pass12345678")
+        other_mistake = self.make_mistake(owner=other, stem="别人的题", title="别人的题")
+        other_paper = Paper.objects.create(owner=other, title="别人的卷", subject=self.subject)
+        other_paper.mistakes.set([other_mistake])
+
+        select_url = reverse("notebook:subject_detail", args=[self.subject.pk]) + "?" + urlencode(
+            {
+                "mode": "select",
+                "add_paper": other_paper.pk,
+                "bucket": 0,
+                "group": "type",
+                "sort": "added",
+            }
+        )
+        self.assertEqual(self.client.get(select_url).status_code, 404)
+        self.assertEqual(
+            self.client.post(
+                reverse("notebook:paper_group_pick", args=[other_paper.pk]),
+                {"ids": [str(self.easy.pk)]},
+            ).status_code,
+            404,
+        )
+        remove_url = reverse("notebook:paper_group_remove", args=[self.paper.pk])
+        self.assertEqual(self.client.get(remove_url).status_code, 405)
+        bad = self.client.post(remove_url, "not json", content_type="application/json")
+        self.assertEqual(bad.status_code, 400)
+        missing = self.client.post(
+            remove_url,
+            json.dumps({"id": other_mistake.pk, "mode": "type"}),
+            content_type="application/json",
+        )
+        self.assertEqual(missing.status_code, 404)
+        self.client.logout()
+        anon = self.client.post(
+            remove_url,
+            json.dumps({"id": self.easy.pk, "mode": "type"}),
+            content_type="application/json",
+        )
+        self.assertIn(anon.status_code, (302, 403))
+        self.paper.refresh_from_db()
+        self.assertEqual(self.paper.mistakes.count(), 2)
 
     def test_folder_paper_link_carries_back_to_folder(self):
         self.client.get(reverse("notebook:documents"))
