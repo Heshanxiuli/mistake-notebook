@@ -40,7 +40,7 @@ from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.clickjacking import xframe_options_sameorigin
 from django.views.decorators.http import require_POST
 
-from .ai_answers import answer_of, build_answers, generate_for, split_user_answer
+from .ai_answers import answer_of, build_answers, generate_for, stored_answer
 from .export import (
     apply_layout,
     flatten_groups,
@@ -989,7 +989,7 @@ def mistake_ai_answer(request):
 
     request.session.pop("pending_ai_stem", None)
     question = PendingQuestion(subject, raw, answer=(request.POST.get("answer") or "").strip())
-    result = generate_for(question)
+    result = generate_for(question, allow_llm=True)
     new_stem = (result.get("stem") or "").strip()
     if new_stem:
         request.session["pending_ai_stem"] = new_stem[:2000]
@@ -2062,24 +2062,19 @@ def paper_group_pick(request, pk):
     paper.note = f"{paper.mistakes.count()} 道错题"
     update_fields = ["group_layout", "note"]
 
-    # 之前生成过答案的卷子：给新加的题顺手补上答案，答案区题号才不会对不上
+    # 之前生成过答案的卷子：给新加的题顺手补上答案，答案区题号才不会对不上。
+    # 这里不是用户点「AI生成」，所以不调大模型：录题填过答案的直接用，其余只用本机解题器。
     if paper.answer_mode != "none" and paper.answers:
         answers = dict(paper.answers)
         changed = False
         for mistake in picked:
             if str(mistake.id) in answers:
                 continue
-            if paper.answer_mode == "custom" and (mistake.answer or "").strip():
-                head, tail = split_user_answer(mistake.answer)
-                extra = (mistake.analysis or "").strip()
-                answers[str(mistake.id)] = {
-                    "answer": head,
-                    "analysis": "\n".join(part for part in (tail, extra) if part),
-                    "source": "user",
-                    "engine": "user",
-                }
+            saved = stored_answer(mistake)
+            if saved:
+                answers[str(mistake.id)] = saved
             else:
-                answers[str(mistake.id)] = generate_for(mistake)
+                answers[str(mistake.id)] = generate_for(mistake, allow_llm=False)
             changed = True
         if changed:
             paper.answers = answers
@@ -2176,14 +2171,24 @@ def paper_answers(request, pk):
         return redirect(where)
 
     paper.answer_mode = mode
-    paper.answers = build_answers(paper, mode)
+    # 只有点「系统 AI 生成」才允许大模型出手；它内部也只会给用户自己录入的图片题调模型，
+    # 首页资料带进来的题优先用录题时填的答案，没填的用本机解题器算。
+    paper.answers = build_answers(paper, mode, allow_llm=(mode == "ai"))
     paper.save(update_fields=["answer_mode", "answers"])
 
-    mine = sum(1 for item in paper.answers.values() if item.get("source") == "user")
-    if mode == "custom" and mine:
-        messages.success(request, f"答案已生成：{mine} 道用你自己写的，其余由系统补全")
-    elif mode == "custom":
-        messages.success(request, "你还没给题目写过答案，这次都由系统生成")
+    reused = sum(1 for item in paper.answers.values() if item.get("engine") == "user")
+    local_count = sum(1 for item in paper.answers.values() if item.get("engine") == "local")
+    llm_count = sum(1 for item in paper.answers.values() if item.get("engine") == "llm")
+    parts = []
+    if reused:
+        parts.append(f"{reused} 道用录题时填的答案")
+    if local_count:
+        parts.append(f"{local_count} 道由本机解题器算出")
+    if llm_count:
+        parts.append(f"{llm_count} 道由大模型生成")
+    summary = "，".join(parts)
+    if summary:
+        messages.success(request, f"答案已生成：{summary}（会附在卷子后面）")
     else:
         messages.success(request, "答案已生成，导出时会附在卷子后面")
     return redirect(where)
@@ -2223,6 +2228,7 @@ def paper_print(request, pk):
 
     # 「生成答案」：只把缓存里的答案贴出来，不重新算，页面打开得快
     answer_rows = []
+    answer_engine_label = ""
     if paper.answer_mode != "none":
         for item in items:
             cache = answer_of(paper.answers, item)
@@ -2234,8 +2240,19 @@ def paper_print(request, pk):
                     "answer": cache.get("answer", ""),
                     "analysis": cache.get("analysis", ""),
                     "mine": cache.get("source") == "user",
+                    "engine": cache.get("engine", ""),
                 }
             )
+        if paper.answer_mode == "custom":
+            answer_engine_label = "自定义生成"
+        elif answer_rows:
+            engines = [row["engine"] for row in answer_rows]
+            if "llm" in engines:
+                answer_engine_label = "系统 AI 生成"
+            elif "local" in engines:
+                answer_engine_label = "本地解题生成"
+            else:
+                answer_engine_label = "录题答案"
 
     default_folder(request.user)
 
@@ -2265,6 +2282,7 @@ def paper_print(request, pk):
             "back_url": back_url,
             "extra_qs": _back_query(request.user, request.GET),
             "answer_rows": answer_rows,
+            "answer_engine_label": answer_engine_label,
         },
     )
 
@@ -2274,7 +2292,7 @@ def _ensure_answers(paper, items):
     if paper.answer_mode == "none":
         return {}
     if not paper.answers:
-        paper.answers = build_answers(paper, paper.answer_mode)
+        paper.answers = build_answers(paper, paper.answer_mode, allow_llm=False)
         paper.save(update_fields=["answers"])
     return paper.answers
 

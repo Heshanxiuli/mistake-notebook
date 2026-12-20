@@ -61,7 +61,7 @@
   <section class="answer-sheet" id="answer-sheet">
     <h4 class="answer-title">
       参考答案与解析
-      <span class="answer-mode">{% if paper.answer_mode == 'custom' %}自定义生成{% else %}系统 AI 生成{% endif %}</span>
+      <span class="answer-mode">{{ answer_engine_label }}</span>
     </h4>
     {% for row in answer_rows %}
       <div class="answer-item">
@@ -112,14 +112,14 @@
       <button class="answer-option" type="submit" name="mode" value="ai">
         <span class="answer-option-text">
           <b>系统 AI 生成</b>
-          <small>每一道题都由 App 内置的 AI 读题，在后头补上详细解答</small>
+          <small>只有自己拍的图片题会调大模型；资料里的题优先用录题时填的答案，没填的先由本机解题器算，省 token</small>
         </span>
         <svg class="ico"><use href="#i-next"/></svg>
       </button>
       <button class="answer-option" type="submit" name="mode" value="custom">
         <span class="answer-option-text">
           <b>自定义生成</b>
-          <small>你在错题详情里写过的答案直接用，没写的题再由系统补</small>
+          <small>你在错题详情里写过的答案直接用，没写的题由本机解题器补，全程不调大模型</small>
         </span>
         <svg class="ico"><use href="#i-next"/></svg>
       </button>

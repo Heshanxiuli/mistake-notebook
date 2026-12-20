@@ -1,11 +1,13 @@
 """「生成答案」背后的解答生成器。
 
-两个来源：
-1. 配了大模型（`AI_API_KEY`）就走真模型：把题干文字 + 题目原图一起发过去，让它出「最终答案」和「分步解析」；
-2. 没配 Key 就用内置的规则解题器离线跑——认得连续涨跌、分数剩余这几类常见题型，
-   算得出结果就给出完整步骤，认不出就给解题框架（纯图片题会提示先把题干转成文字）。
+省 token 的调用顺序：
+1. 录题时已经填过答案的题（包括首页「各科资料」练习带进来的答案）直接用当时填的，不重新算；
+2. 首页资料带进来的题没填答案、或者用户手打的文字题，一律先用 Windows 本机的规则 / OCR
+   解题器离线跑，绝不主动调大模型；
+3. 只有用户自己拍照 / 框选录入的图片题，并且明确点了「AI生成」（录入页的「AI生成答案」
+   或打印预览的「系统 AI 生成」）才调用硅基流动大模型；模型没调通时再退回本机解题器兜底。
 
-两种结果都存进 `Paper.answers`，导出 Word / PDF / 纯文本时直接用缓存，不重复算。
+结果都存进 `Paper.answers`，导出 Word / PDF / 纯文本时直接用缓存，不重复算。
 """
 
 import json
@@ -14,6 +16,8 @@ import os
 import re
 import urllib.error
 import urllib.request
+from fractions import Fraction
+from pathlib import Path
 
 from django.conf import settings
 
@@ -258,6 +262,131 @@ def _analyze_square_circle(stem):
     return None
 
 
+_WORK_FRAC = re.compile(r"(\d+)\s*/\s*(\d+)")
+_WORK_TIAN = re.compile(r"(\d+)\s*天")
+
+
+def _frac_text(frac):
+    """Fraction → 「9/40」或「10」这样的短文本。"""
+    return str(frac.numerator) if frac.denominator == 1 else f"{frac.numerator}/{frac.denominator}"
+
+
+def _num_text(frac):
+    """Fraction → 尽量好读的数字：整数原样，有限小数给小数，否则给分数。"""
+    if frac.denominator == 1:
+        return str(frac.numerator)
+    value = float(frac)
+    if abs(value * 100 - round(value * 100)) < 1e-6:
+        text = f"{value:.2f}".rstrip("0").rstrip(".")
+        return text if text else "0"
+    return _frac_text(frac)
+
+
+def _squash(stem):
+    """去掉所有空白，方便正则匹配（OCR 会在字、数字之间插空格）。"""
+    return re.sub(r"\s+", "", stem or "").replace("／", "/")
+
+
+def _analyze_work(stem):
+    """工程问题：两队合作工效 + 若干天合做完成的分率，联立两个方程求某队单独做的天数。
+
+    例：「一项工程，甲、乙两队合作，每天能完成全部工程的 9/40。甲队单独做 3 天，
+    乙队单独做 5 天后，可完成全部工程的 7/8。乙队单独做多少天能完成这项工程？」
+    """
+    text = _squash(stem)
+    if "工程" not in text:
+        return None
+    if not any(word in text for word in ("合作", "合做", "共同")):
+        return None
+
+    # OCR 把一两行题干认出来时，句号可能被漏掉、换行也可能落在句子中间，
+    # 所以不依赖「按句号切句」，直接在整段文字上用正则找条件。
+    # 1) 合作工效：「……合作，每天能完成全部工程的 9/40」或「……合作 6 天完成」
+    coop_rate = None
+    hit = re.search(r"(?:合作|合做|共同)[^。；;]{0,30}?(\d+)\s*/\s*(\d+)", text)
+    if hit and int(hit.group(2)):
+        coop_rate = Fraction(int(hit.group(1)), int(hit.group(2)))
+    else:
+        hit = re.search(r"(?:合作|合做|共同)[^。；;]{0,16}?(\d+)\s*天", text)
+        if hit and int(hit.group(1)):
+            coop_rate = Fraction(1, int(hit.group(1)))
+    if coop_rate is None:
+        return None
+
+    # 2) 甲做 m 天 + 乙做 n 天 = 完成的分率 q（q 紧跟在天数后面，可能在同一行也可能折到下一行）
+    day_hits = list(re.finditer(r"([甲乙])[^，,。；;、\d天]{0,12}?(\d+)\s*天", text))
+    days, last_end = {}, -1
+    for m_hit in day_hits:
+        name = m_hit.group(1)
+        if name not in days:
+            days[name] = int(m_hit.group(2))
+            last_end = max(last_end, m_hit.end())
+    if "甲" not in days or "乙" not in days:
+        return None
+    m, n = days["甲"], days["乙"]
+    if m == n:
+        return None
+    q_hit = _WORK_FRAC.search(text, max(last_end, 0))
+    if not q_hit or not int(q_hit.group(2)):
+        return None
+    q = Fraction(int(q_hit.group(1)), int(q_hit.group(2)))
+
+    # 3) 问的是谁单独做、做多少天（取最后一个「甲/乙……多少天」）
+    ask_hits = re.findall(r"([甲乙])[^。？?]{0,16}?(?:多少天|几天)", text)
+    if not ask_hits:
+        return None
+    who = ask_hits[-1]
+    if who not in ("甲", "乙"):
+        return None
+    other = "乙" if who == "甲" else "甲"
+
+    # 4) 解方程：甲工效 + 乙工效 = coop_rate；m×甲工效 + n×乙工效 = q
+    if who == "乙":
+        rate = (q - m * coop_rate) / (n - m)
+        elim_line_a = f"第1)式两边 × {m}：{m}×甲工效 + {m}×乙工效 = {_frac_text(coop_rate * m)}"
+        elim_line_b = (
+            f"第2)式 − 第3)式：({n}−{m})×乙工效 = {_frac_text(q)} − {_frac_text(coop_rate * m)} = "
+            f"{_frac_text(q - coop_rate * m)}"
+        )
+        elim_line_c = f"乙工效 = {_frac_text(q - coop_rate * m)} ÷ {n - m} = {_frac_text(rate)}"
+    else:
+        rate = (q - n * coop_rate) / (m - n)
+        elim_line_a = f"第1)式两边 × {n}：{n}×甲工效 + {n}×乙工效 = {_frac_text(coop_rate * n)}"
+        elim_line_b = (
+            f"第2)式 − 第3)式：({m}−{n})×甲工效 = {_frac_text(q)} − {_frac_text(coop_rate * n)} = "
+            f"{_frac_text(q - coop_rate * n)}"
+        )
+        elim_line_c = f"甲工效 = {_frac_text(q - coop_rate * n)} ÷ {m - n} = {_frac_text(rate)}"
+
+    other_rate = coop_rate - rate
+    if rate <= 0 or other_rate <= 0:
+        return None
+    total_days = Fraction(1, 1) / rate
+    rate_map = {who: rate, other: other_rate}
+    # 回代检验
+    check = m * rate_map["甲"] + n * rate_map["乙"]
+    answer = f"{_num_text(total_days)}天"
+    analysis = "\n".join(
+        [
+            "考点：工程问题——把整项工程看作单位「1」，工效 = 工作量 ÷ 时间，两队合作时工效相加。",
+            "思路：两队合作每天完成 "
+            f"{_frac_text(coop_rate)}，就是「甲工效 + 乙工效 = {_frac_text(coop_rate)}」；"
+            f"甲做 {m} 天、乙做 {n} 天完成 {_frac_text(q)}，就是「{m}×甲工效 + {n}×乙工效 = {_frac_text(q)}」。"
+            f"两个方程联立，消去{other}的工效，先求出{who}的工效，再用「1 ÷ 工效」算单独完成的天数。",
+            f"1) 由合作工效得：甲工效 + 乙工效 = {_frac_text(coop_rate)}",
+            f"2) 由{m}天、{n}天完成 {_frac_text(q)} 得：{m}×甲工效 + {n}×乙工效 = {_frac_text(q)}",
+            f"3) {elim_line_a}",
+            f"4) {elim_line_b}",
+            f"   {elim_line_c}",
+            f"5) {who}单独做需要：1 ÷ {_frac_text(rate)} = {_num_text(total_days)}（天）",
+            f"检验：{other}工效 = {_frac_text(coop_rate)} − {_frac_text(rate)} = {_frac_text(other_rate)}，"
+            f"{m}×{_frac_text(rate_map['甲'])} + {n}×{_frac_text(rate_map['乙'])} = {_frac_text(check)} ✓",
+            f"所以{who}队单独做 {_num_text(total_days)} 天能完成这项工程。",
+        ]
+    )
+    return answer, analysis
+
+
 def split_user_answer(text):
     """把用户写的一整段答案拆成（最终答案, 后面的补充）。
 
@@ -268,6 +397,32 @@ def split_user_answer(text):
     if not lines:
         return "", ""
     return lines[0], "\n".join(lines[1:])
+
+
+def stored_answer(mistake):
+    """题里录题时已经填过的答案 → 统一的答案字典；没填过返回 None。"""
+    raw = (getattr(mistake, "answer", "") or "").strip()
+    if not raw:
+        return None
+    head, tail = split_user_answer(raw)
+    extra = (getattr(mistake, "analysis", "") or "").strip()
+    return {
+        "answer": head,
+        "analysis": "\n".join(part for part in (tail, extra) if part),
+        "source": "user",
+        "engine": "user",
+    }
+
+
+def is_own_image_question(mistake):
+    """是不是「用户自己拍照 / 框选录入的图片题」——唯一允许调用大模型的题型。
+
+    从首页「各科资料」练习点「加入错题」进来的题带 from_library=True，不算；
+    录入页还没保存的 PendingQuestion 带一张裁剪图和 from_library=False，算。
+    """
+    if getattr(mistake, "from_library", False):
+        return False
+    return bool(getattr(mistake, "image", None))
 
 
 def _generic_analysis(mistake, user_answer, user_analysis):
@@ -354,6 +509,7 @@ def _local_solve(mistake):
         }
 
     for solver in (
+        _analyze_work,
         _analyze_square_circle,
         _analyze_percent,
         _analyze_circle,
@@ -368,55 +524,178 @@ def _local_solve(mistake):
             return {"answer": answer, "analysis": analysis, "engine": "local"}
 
     answer, analysis = _generic_analysis(mistake, user_answer, user_analysis)
-    if ocr_used and mistake.pk:
-        analysis = _OCR_NOTE + "\n" + analysis
+    if ocr_used:
+        # 把 OCR 认到的题干亮出来：让用户知道系统确实看了图，也方便判断有没有认错
+        tail_note = _OCR_NOTE if mistake.pk else "（这是系统从图上认出来的题干；要是认错了，把题目拍清楚一点再生成一次）"
+        analysis = f"{analysis}\n系统从图上认到的题干：{stem}\n{tail_note}"
     return {"answer": answer, "analysis": analysis, "engine": "local"}
 
 
 # ---------------------------------------------------------------- 大模型（可选）
 
+# 默认按硅基流动（OpenAI 兼容接口）配置；想换火山方舟等，改 .ai_config.json 的 base_url / model 即可
+_AI_DEFAULT_BASE_URL = "https://api.siliconflow.cn/v1"
+_AI_DEFAULT_MODEL = "Qwen/Qwen3-VL-32B-Instruct"
+_LLM_LAST_ERROR = ""
+
+
+def _ai_file_config():
+    """读项目根目录 .ai_config.json（用户自己的本地密钥文件，已加 .gitignore）。"""
+    base_dir = getattr(settings, "BASE_DIR", None)
+    if not base_dir:
+        return {}
+    try:
+        path = Path(base_dir) / ".ai_config.json"
+        if not path.exists():
+            return {}
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
 
 def _llm_config():
-    key = getattr(settings, "AI_API_KEY", "") or os.environ.get("AI_API_KEY", "")
+    """读取大模型配置：环境变量 / Django settings 优先，其次本地 .ai_config.json。"""
+    file_cfg = _ai_file_config()
+    key = (
+        getattr(settings, "AI_API_KEY", "")
+        or os.environ.get("AI_API_KEY", "")
+        or str(file_cfg.get("api_key") or "")
+    ).strip()
     if not key:
         return None
     base = (
         getattr(settings, "AI_BASE_URL", "")
         or os.environ.get("AI_BASE_URL", "")
-        or "https://ark.cn-beijing.volces.com/api/v3"
-    ).rstrip("/")
+        or str(file_cfg.get("base_url") or "")
+        or _AI_DEFAULT_BASE_URL
+    ).strip().rstrip("/")
     model = (
         getattr(settings, "AI_MODEL", "")
         or os.environ.get("AI_MODEL", "")
-        or "doubao-seed-1-6-250615"
+        or str(file_cfg.get("model") or "")
+        or _AI_DEFAULT_MODEL
+    ).strip()
+    url = base if base.endswith("/chat/completions") else f"{base}/chat/completions"
+    try:
+        timeout = int(os.environ.get("AI_TIMEOUT", "60"))
+    except ValueError:
+        timeout = 60
+    return {"key": key, "url": url, "model": model, "timeout": max(10, timeout)}
+
+
+def _plain_math(text):
+    """把模型偶尔吐出的 Markdown / LaTeX 转成普通人手写的纯文本（不用渲染也能直接读）。"""
+    s = str(text or "").replace("\r\n", "\n").replace("\r", "\n")
+    # 去掉代码围栏
+    s = re.sub(r"```[a-zA-Z0-9_-]*", "", s)
+    # LaTeX 的换行、空白、括号修饰命令
+    s = s.replace("\\\\", "\n").replace("\\ ", " ")
+    s = re.sub(r"\\(?:left|right|displaystyle|textstyle|quad|qquad|,|;|!|:)", " ", s)
+    # \frac{分子}{分母} 由内向外反复替换：简单项写成 x/6，复杂项加括号
+    frac = re.compile(r"\\[dt]?frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}")
+
+    def _wrap(part):
+        part = part.strip()
+        if re.fullmatch(r"[A-Za-z0-9.]+", part):
+            return part
+        return f"({part})"
+
+    for _ in range(8):
+        ns = frac.sub(lambda m: f"{_wrap(m.group(1))}/{_wrap(m.group(2))}", s)
+        if ns == s:
+            break
+        s = ns
+    s = re.sub(r"\\(?:text|mathrm|mathbf|operatorname)\s*\{([^{}]*)\}", r"\1", s)
+    s = re.sub(
+        r"\\sqrt\s*\{([^{}]*)\}",
+        lambda m: "√" + (m.group(1).strip() if re.fullmatch(r"[A-Za-z0-9.]+", m.group(1).strip()) else f"({m.group(1).strip()})"),
+        s,
     )
-    return {"key": key, "url": f"{base}/chat/completions", "model": model}
+    s = re.sub(r"\^\{([^{}]*)\}", r"^\1", s)
+    symbols = {
+        r"\times": "×", r"\div": "÷", r"\cdot": "·", r"\pm": "±",
+        r"\leq": "≤", r"\le": "≤", r"\geq": "≥", r"\ge": "≥",
+        r"\neq": "≠", r"\ne": "≠", r"\approx": "≈", r"\%": "%",
+        r"\pi": "π", r"\alpha": "α", r"\beta": "β",
+    }
+    for old, new in symbols.items():
+        s = s.replace(old, new)
+    # 去掉 $ \( \) \[ \] 这些数学定界符
+    s = re.sub(r"\\[()\[\]]", "", s)
+    s = s.replace("$", "")
+    # Markdown 粗体、斜体、行内代码
+    s = re.sub(r"\*\*([^*\n]+)\*\*", r"\1", s)
+    s = re.sub(r"__([^_\n]+)__", r"\1", s)
+    s = re.sub(r"`([^`\n]+)`", r"\1", s)
+    s = s.replace("`", "")
+    lines = []
+    for line in s.split("\n"):
+        line = line.rstrip()
+        line = re.sub(r"^\s*#{1,6}\s+", "", line)   # 标题
+        line = re.sub(r"^\s*>\s?", "", line)        # 引用
+        if re.fullmatch(r"\s*[-*_]{3,}\s*", line):   # 分隔线
+            continue
+        line = re.sub(r"^\s*[-*]\s+", "", line)      # 无序列表符号
+        line = line.strip()
+        if line:
+            lines.append(line)
+    return "\n".join(lines).strip()
 
 
 def _llm_solve(mistake):
-    """把题干和原图发给大模型，拿回 {answer, analysis}。没配 Key 或失败返回 None。"""
+    """把题干和原图发给大模型，拿回 {answer, analysis}。没配 Key 或失败返回 None。
+
+    只由 `generate_for(..., allow_llm=True)` 在「用户自己录入的图片题 + 用户点了
+    AI生成」时调用；不要在其他批量路径里直接调它。
+    """
+    global _LLM_LAST_ERROR
+    _LLM_LAST_ERROR = ""
     cfg = _llm_config()
     if not cfg:
         return None
 
-    ask = "你是中小学老师，请给这道错题写参考答案。\n"
+    data = _read_image(mistake)
+    stem = (mistake.stem or "").strip()
+    ask = (
+        "你是一位认真负责的中小学老师。请完成两件事：\n"
+        "1. 直接仔细看图片，把图片里的题目完整、准确地识别成文字题干（数字、分数、单位、标点都要对）；"
+        "OCR 文字可能有错，如果它和图片不一致，一律以图片为准。\n"
+        "2. 根据识别出的题目写出最终答案和详细的分步解析。\n"
+    )
     if mistake.subject is not None:
         ask += f"科目：{mistake.subject.name}\n"
+    if data:
+        # 有图就不把本地 OCR 文字塞给模型，避免识别错的题干把它带偏
+        ask += "题目就在下面的图片里，请直接看图识别。\n"
+    else:
+        ask += f"题干：{stem or '（没有题干）'}\n"
+    if (mistake.answer or "").strip():
+        ask += f"学生之前写的答案：{(mistake.answer or '').strip()}\n"
+    if (mistake.analysis or "").strip():
+        ask += f"学生之前写的解析：{(mistake.analysis or '').strip()}\n"
     ask += (
-        f"题干：{(mistake.stem or '').strip() or '（题干在图片里，请看图）'}\n"
-        f"学生之前写的答案：{(mistake.answer or '').strip() or '（没写）'}\n"
-        f"学生之前写的解析：{(mistake.analysis or '').strip() or '（没写）'}\n"
-        '只输出 JSON：{"answer": "最终答案一行", "analysis": "分步解析，3~6 行，每行以 1) 2) 开头"}'
+        "解析要求：先想清楚再写，直接给出确定、精炼的最终解法，不要在解析里写草稿、自我怀疑、反复检查或重算；"
+        "写出用到的公式或等量关系，每一步要有列式和计算结果，不能只说思路；"
+        "最后用「答：」收尾，answer 必须和解析最后得出的结论完全一致。\n"
+        "书写格式要求：全部用自然的中文纯文本，像老师手写在作业本上一样；"
+        "不要用 Markdown（不要 **、#、`、---、表格），不要用 LaTeX（不要 $、\\frac{x}{6}、\\times 这类代码），"
+        "分数直接写成 x/6，乘号用 ×，除号用 ÷；步骤之间只换行，不要空行。\n"
+        '只输出一个 JSON，不要 Markdown 代码块，字段顺序固定为：'
+        '{"stem": "识别出的完整题干", "analysis": "详细分步解析", "answer": "最终答案（简洁一行）"}'
     )
+
     content = [{"type": "text", "text": ask}]
-    data = _read_image(mistake)
     if data:
         import base64
 
         content.append(
             {
                 "type": "image_url",
-                "image_url": {"url": f"data:{data[1]};base64,{base64.b64encode(data[0]).decode()}"},
+                "image_url": {
+                    "url": f"data:{data[1]};base64,{base64.b64encode(data[0]).decode()}",
+                    "detail": "high",
+                },
             }
         )
 
@@ -424,7 +703,9 @@ def _llm_solve(mistake):
         {
             "model": cfg["model"],
             "messages": [{"role": "user", "content": content}],
-            "temperature": 0.2,
+            "temperature": 0.1,
+            # 给测试/余额很少时兜个底：单次最多输出约 1200 token，约几分钱以内
+            "max_tokens": 1200,
         }
     ).encode("utf-8")
     request = urllib.request.Request(
@@ -436,32 +717,85 @@ def _llm_solve(mistake):
         },
     )
     try:
-        with urllib.request.urlopen(request, timeout=25) as response:
+        with urllib.request.urlopen(request, timeout=cfg.get("timeout", 60)) as response:
             body = json.loads(response.read().decode("utf-8"))
         text = body["choices"][0]["message"]["content"]
-    except (urllib.error.URLError, KeyError, IndexError, ValueError, TimeoutError, OSError):
+    except urllib.error.HTTPError as exc:
+        try:
+            detail = exc.read().decode("utf-8", "ignore")[:300]
+        except OSError:
+            detail = ""
+        _LLM_LAST_ERROR = f"HTTP {exc.code} {detail}".strip()
+        return None
+    except (urllib.error.URLError, KeyError, IndexError, ValueError, TimeoutError, OSError) as exc:
+        _LLM_LAST_ERROR = str(getattr(exc, "reason", exc))[:300]
         return None
 
-    match = re.search(r"\{.*\}", text, re.S)
+    if not isinstance(text, str) or not text.strip():
+        _LLM_LAST_ERROR = "模型返回了空内容"
+        return None
+
+    cleaned = text.strip()
+    fence = re.search(r"```(?:json)?\s*(\{.*\})\s*```", cleaned, re.S)
+    candidates = []
+    if fence:
+        candidates.append(fence.group(1))
+    candidates.append(cleaned)
+    match = re.search(r"\{.*\}", cleaned, re.S)
     if match:
+        candidates.append(match.group(0))
+    for raw_json in candidates:
         try:
-            parsed = json.loads(match.group(0))
-            answer = str(parsed.get("answer") or "").strip()
-            analysis = str(parsed.get("analysis") or "").strip()
-            if answer or analysis:
-                return {"answer": answer, "analysis": analysis, "engine": "llm"}
+            parsed = json.loads(raw_json)
         except ValueError:
-            pass
+            continue
+        if not isinstance(parsed, dict):
+            continue
+        answer = _plain_math(str(parsed.get("answer") or ""))
+        analysis = _plain_math(str(parsed.get("analysis") or ""))
+        new_stem = _plain_math(str(parsed.get("stem") or parsed.get("question") or ""))
+        # 大模型偶尔会把 answer 字段和解析最后的「答：…」写矛盾：以解析最后结论为准
+        tail_answer = ""
+        for am in re.finditer(r"答\s*[:：]\s*([^\n]+)", analysis):
+            tail_answer = am.group(1).strip().rstrip("。．. ")
+        if tail_answer:
+            nums = re.findall(r"\d+(?:\.\d+)?", answer)
+            if (
+                not answer
+                or (nums and any(n not in tail_answer for n in nums))
+                or (not nums and answer not in tail_answer)
+            ):
+                answer = tail_answer
+        if answer or analysis:
+            return {
+                "answer": answer,
+                "analysis": analysis,
+                "engine": "llm",
+                "stem": new_stem,
+            }
     # 模型没按 JSON 回，就把整段当解析
-    return {"answer": "", "analysis": text.strip(), "engine": "llm"}
+    return {"answer": "", "analysis": _plain_math(text.strip()), "engine": "llm", "stem": ""}
 
 
 # ---------------------------------------------------------------- 对外入口
 
 
-def generate_for(mistake):
-    """生成一道题的解答：优先大模型，失败退回规则解题器。"""
-    result = _llm_solve(mistake) or _local_solve(mistake)
+def generate_for(mistake, allow_llm=False):
+    """生成一道题的解答。
+
+    allow_llm=True 时也只有在「用户自己录入的图片题」上才会真正尝试大模型；
+    大模型没配 Key / 没调通都退回本机解题器。默认 allow_llm=False，一律本机跑，
+    免得后台批量补答案时无脑消耗 token。
+    """
+    if allow_llm and is_own_image_question(mistake):
+        result = _llm_solve(mistake)
+        if result is None:
+            result = _local_solve(mistake)
+            if _LLM_LAST_ERROR:
+                note = f"（大模型这次没调通：{_LLM_LAST_ERROR[:160]}；下面先用本地方式生成）\n"
+                result["analysis"] = note + (result.get("analysis") or "")
+    else:
+        result = _local_solve(mistake)
     result["source"] = "ai"
     if not result.get("answer"):
         result["answer"] = "（见下方解析）"
@@ -495,6 +829,7 @@ class PendingQuestion:
         self.analysis = ""
         self.difficulty = 2
         self.image = _RawUpload(raw)
+        self.from_library = False
 
 
 def answer_text(result):
@@ -506,26 +841,27 @@ def answer_text(result):
     return answer
 
 
-def build_answers(paper, mode):
-    """按方式生成整卷答案。
+def build_answers(paper, mode, allow_llm=False):
+    """按方式生成整卷答案（默认不调大模型，只有调用方明确允许且符合条件才调）。
 
-    mode=ai     每道题都重新生成；
-    mode=custom 已经写过答案的题直接用用户自己的，其余生成。
+    - 录题时已经填过答案的题：
+      * mode=custom：直接用；
+      * 首页资料带进来的题（from_library）：不管 ai / custom 都直接用当时填的答案；
+    - 首页资料带进来但没填答案的题：只用本机解题器（OCR + 规则）跑；
+    - 用户自己录入的图片题：仅当 allow_llm=True 且 mode=ai（用户点了「系统 AI 生成」）
+      才调用大模型，失败退回本机解题器；
+    - 其余文字题、自定义生成里没写答案的题：一律本机解题器算，不调大模型。
     """
     out = {}
     mistakes = paper.mistakes.select_related("subject").all()
     for mistake in mistakes:
-        if mode == "custom" and (mistake.answer or "").strip():
-            head, tail = split_user_answer(mistake.answer)
-            extra = (mistake.analysis or "").strip()
-            out[str(mistake.id)] = {
-                "answer": head,
-                "analysis": "\n".join(part for part in (tail, extra) if part),
-                "source": "user",
-                "engine": "user",
-            }
-        else:
-            out[str(mistake.id)] = generate_for(mistake)
+        saved = stored_answer(mistake)
+        if saved and (mode == "custom" or getattr(mistake, "from_library", False)):
+            out[str(mistake.id)] = saved
+            continue
+        out[str(mistake.id)] = generate_for(
+            mistake, allow_llm=bool(allow_llm and mode == "ai")
+        )
     return out
 
 

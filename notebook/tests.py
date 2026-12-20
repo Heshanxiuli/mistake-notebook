@@ -73,6 +73,10 @@ class BaseSetUp(TestCase):
         profile = self.admin.profile
         profile.role = "admin"
         profile.save()
+        # 测试环境不读本机 .ai_config.json：默认当成没配大模型，免得没 mock 的用例真去调
+        patcher = mock.patch("notebook.ai_answers._llm_config", return_value=None)
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def login(self, user=None):
         self.client.login(username=(user or self.user).username, password="pass12345678")
@@ -1781,6 +1785,215 @@ class AnswerSolverTests(BaseSetUp):
         """OCR 常把 6.28 拆成「6 . 28」，要能拼回来。"""
         got = self.solve("如果图中圆的面积是 6 . 28 ，那么空白部分的面积是多少平方米？")
         self.assertEqual(got["answer"], "1.72 平方米")
+
+
+class AnswerCostPolicyTests(BaseSetUp):
+    """省 token 策略：只有「自己录入的图片题 + 用户点了 AI 生成」才调硅基流动，资料题优先用录入答案或本机算法。"""
+
+    def _paper(self, *mistakes):
+        paper = Paper.objects.create(
+            owner=self.user,
+            title="省钱测试卷",
+            grade="六年级上学期",
+            subject=self.subject,
+        )
+        paper.mistakes.set(mistakes)
+        return paper
+
+    def test_capture_ai_button_calls_model_for_own_photo(self):
+        """录入页自己拍/框选的图片题，点「AI生成答案」才真正调大模型。"""
+        self.login()
+        data = self.client.post(
+            reverse("notebook:mistake_capture_upload"),
+            {"image": SimpleUploadedFile("crop.png", PNG_1PX, content_type="image/png")},
+        ).json()
+        fake = {
+            "answer": "模型答案",
+            "analysis": "模型解析",
+            "engine": "llm",
+            "stem": "模型认出的题干",
+        }
+        with mock.patch("notebook.ai_answers._llm_solve", return_value=fake) as solve:
+            body = self.client.post(
+                reverse("notebook:mistake_ai_answer"),
+                {"key": data["key"], "subject": self.subject.pk},
+            ).json()
+        self.assertTrue(body["ok"])
+        solve.assert_called_once()
+        self.assertEqual(body["engine"], "llm")
+        self.assertIn("模型答案", body["text"])
+        self.assertEqual(body["stem"], "模型认出的题干")
+
+    def test_paper_ai_library_saved_answer_reused_without_model(self):
+        """首页资料带进来、录题时已经填过答案的题：直接用当时填的，不调模型。"""
+        self.login()
+        lib = self.make_mistake(
+            title="资料题",
+            stem="化简比：0.6 : 1.5",
+            answer="2 ∶ 5\n解析：同乘 10",
+            analysis="",
+            from_library=True,
+        )
+        paper = self._paper(lib)
+        with mock.patch("notebook.ai_answers._llm_solve") as solve:
+            self.client.post(reverse("notebook:paper_answers", args=[paper.pk]), {"mode": "ai"})
+        solve.assert_not_called()
+        paper.refresh_from_db()
+        cached = paper.answers[str(lib.pk)]
+        self.assertEqual(cached["answer"], "2 ∶ 5")
+        self.assertIn("同乘 10", cached["analysis"])
+        self.assertEqual(cached["source"], "user")
+        self.assertEqual(cached["engine"], "user")
+        preview = self.client.get(reverse("notebook:paper_print", args=[paper.pk])).content.decode()
+        self.assertIn('<span class="answer-mode">录题答案</span>', preview)
+
+    def test_paper_ai_library_blank_answer_uses_local_solver_without_model(self):
+        """首页资料带进来、没填答案的题：先跑本机解题器，不调模型。"""
+        self.login()
+        lib = self.make_mistake(
+            title="资料无答案",
+            stem="一个圆的直径是 10 厘米，面积是多少？",
+            answer="",
+            analysis="",
+            from_library=True,
+        )
+        paper = self._paper(lib)
+        with mock.patch("notebook.ai_answers._llm_solve") as solve:
+            self.client.post(reverse("notebook:paper_answers", args=[paper.pk]), {"mode": "ai"})
+        solve.assert_not_called()
+        paper.refresh_from_db()
+        cached = paper.answers[str(lib.pk)]
+        self.assertEqual(cached["answer"], "78.5 平方厘米")
+        self.assertEqual(cached["engine"], "local")
+        self.assertEqual(cached["source"], "ai")
+        preview = self.client.get(reverse("notebook:paper_print", args=[paper.pk])).content.decode()
+        self.assertIn('<span class="answer-mode">本地解题生成</span>', preview)
+
+    def test_paper_ai_library_unknown_type_stays_local_no_model(self):
+        """资料题本机规则也认不出时仍然不调模型，只给本地解题框架。"""
+        self.login()
+        lib = self.make_mistake(
+            title="资料怪题",
+            stem="请你写一段话夸夸春天的校园",
+            answer="",
+            analysis="",
+            from_library=True,
+        )
+        paper = self._paper(lib)
+        with mock.patch("notebook.ai_answers._llm_solve") as solve:
+            self.client.post(reverse("notebook:paper_answers", args=[paper.pk]), {"mode": "ai"})
+        solve.assert_not_called()
+        paper.refresh_from_db()
+        cached = paper.answers[str(lib.pk)]
+        self.assertEqual(cached["engine"], "local")
+        self.assertEqual(cached["source"], "ai")
+
+    def test_paper_ai_own_text_question_never_calls_model(self):
+        """用户手打的文字题（不是图片题）也不调模型，走本机规则解题器。"""
+        self.login()
+        own = self.make_mistake(
+            title="文字题",
+            stem="一件商品先降价 10%，再涨价 10%，现价和原价相比是涨了还是降了？",
+            answer="",
+            analysis="",
+            from_library=False,
+        )
+        paper = self._paper(own)
+        with mock.patch("notebook.ai_answers._llm_solve") as solve:
+            self.client.post(reverse("notebook:paper_answers", args=[paper.pk]), {"mode": "ai"})
+        solve.assert_not_called()
+        paper.refresh_from_db()
+        cached = paper.answers[str(own.pk)]
+        self.assertEqual(cached["engine"], "local")
+        self.assertTrue("99" in cached["answer"] or "降" in cached["answer"])
+
+    def test_paper_ai_own_image_calls_model_and_preview_badge(self):
+        """用户自己录入的图片题 + 点「系统 AI 生成」：这时候才调模型。"""
+        self.login()
+        shot = SimpleUploadedFile("q.png", PNG_1PX, content_type="image/png")
+        own = self.make_mistake(
+            title="图片题", stem="", answer="", analysis="", image=shot, from_library=False
+        )
+        paper = self._paper(own)
+        fake = {
+            "answer": "模型算出来的答案",
+            "analysis": "模型写的解析",
+            "engine": "llm",
+            "stem": "模型认出的题干",
+        }
+        with mock.patch("notebook.ai_answers._llm_solve", return_value=fake) as solve:
+            self.client.post(reverse("notebook:paper_answers", args=[paper.pk]), {"mode": "ai"})
+        solve.assert_called_once()
+        paper.refresh_from_db()
+        cached = paper.answers[str(own.pk)]
+        self.assertEqual(cached["answer"], "模型算出来的答案")
+        self.assertEqual(cached["engine"], "llm")
+        preview = self.client.get(reverse("notebook:paper_print", args=[paper.pk])).content.decode()
+        self.assertIn('<span class="answer-mode">系统 AI 生成</span>', preview)
+
+    def test_custom_mode_and_export_fallback_never_call_model(self):
+        """「自定义生成」和导出时的兜底补算都不调模型。"""
+        self.login()
+        shot = SimpleUploadedFile("q.png", PNG_1PX, content_type="image/png")
+        own = self.make_mistake(
+            title="图片题", stem="", answer="", analysis="", image=shot, from_library=False
+        )
+        paper = self._paper(own)
+        with mock.patch("notebook.ai_answers._llm_solve") as solve, mock.patch(
+            "notebook.ocr.read_text", return_value=""
+        ):
+            self.client.post(reverse("notebook:paper_answers", args=[paper.pk]), {"mode": "custom"})
+            paper.refresh_from_db()
+            self.assertEqual(paper.answers[str(own.pk)]["engine"], "local")
+            # 缓存被清空、导出时按 ai 模式兜底补算，也不能偷偷调模型
+            paper.answers = {}
+            paper.answer_mode = "ai"
+            paper.save(update_fields=["answers", "answer_mode"])
+            resp = self.client.get(reverse("notebook:paper_export", args=[paper.pk]) + "?format=txt")
+        self.assertEqual(resp.status_code, 200)
+        solve.assert_not_called()
+        paper.refresh_from_db()
+        self.assertEqual(paper.answers[str(own.pk)]["engine"], "local")
+
+    def test_group_pick_auto_answer_never_calls_model(self):
+        """给已有答案的卷子加题时自动补的那条答案不调模型。"""
+        self.login()
+        first = self.make_mistake(
+            title="已有", stem="化简比：0.6 : 1.5", answer="2 ∶ 5", from_library=True
+        )
+        paper = self._paper(first)
+        paper.answer_mode = "ai"
+        paper.answers = {
+            str(first.pk): {"answer": "2 ∶ 5", "analysis": "", "source": "user", "engine": "user"}
+        }
+        paper.save()
+        shot = SimpleUploadedFile("q.png", PNG_1PX, content_type="image/png")
+        new_img = self.make_mistake(
+            title="新图题",
+            stem="一个圆的直径是 10 厘米，面积是多少？",
+            answer="",
+            analysis="",
+            image=shot,
+            from_library=False,
+        )
+        with mock.patch("notebook.ai_answers._llm_solve") as solve, mock.patch(
+            "notebook.ocr.read_text", return_value="一个圆的直径是 10 厘米，面积是多少？"
+        ):
+            self.client.post(
+                reverse("notebook:paper_group_pick", args=[paper.pk]),
+                {
+                    "ids": [str(new_img.pk)],
+                    "bucket": "0",
+                    "bname": "按加入顺序",
+                    "group": "order",
+                    "sort": "added",
+                },
+            )
+        solve.assert_not_called()
+        paper.refresh_from_db()
+        self.assertIn(str(new_img.pk), paper.answers)
+        self.assertEqual(paper.answers[str(new_img.pk)]["engine"], "local")
+        self.assertEqual(paper.answers[str(new_img.pk)]["answer"], "78.5 平方厘米")
 
 
 class ImageQuestionOcrTests(BaseSetUp):
