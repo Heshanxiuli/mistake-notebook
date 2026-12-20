@@ -1691,6 +1691,10 @@ class PaperExportTests(BaseSetUp):
         body = word.content.decode("utf-8")
         self.assertIn("2 ∶ 5", body)
         self.assertNotIn("你自己写的", body)
+        # 答案区另起一页，和 PDF 一致
+        self.assertIn(
+            '<h2 style="page-break-before: always">二、参考答案与解析</h2>', body
+        )
 
         txt = self.client.get(reverse("notebook:paper_export", args=[paper.pk]) + "?format=txt")
         txt_body = txt.content.decode("utf-8")
@@ -1772,6 +1776,17 @@ class PaperExportTests(BaseSetUp):
         second_meta = html.index('class="meta"', meta_at + 1)
         photo_at = html.index('class="qphoto"')
         self.assertLess(second_meta, photo_at)
+        # Word 用 A4 命名节 + 打印视图（WPS / Word 打开就是一张张 A4 纸，不再拉成网页长条）
+        self.assertIn(
+            "@page WordSection1 { size: 21.0cm 29.7cm; margin: 1.8cm 1.8cm 1.8cm 1.8cm;",
+            html,
+        )
+        self.assertIn("div.WordSection1 { page: WordSection1; }", html)
+        self.assertIn("<w:View>Print</w:View>", html)
+        self.assertIn('<div class="WordSection1">', html)
+        self.assertTrue(html.rstrip().endswith("</div>\n</body></html>"))
+        # 没生成答案就没有答案页
+        self.assertNotIn("page-break-before: always", html)
 
         import pypdfium2 as pdfium
 

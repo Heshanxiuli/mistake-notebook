@@ -349,6 +349,9 @@ def paper_to_word_html(title, subject_name, items, answers=None) -> str:
     版式和 PDF 对齐：每道题第一排是灰色标签（难度 / 来源 / 错误次数），
     下一排才是题目——题号在左、题干或照片在右，左右两列对齐；
     图片按正文宽度等比缩放、太高的也压一档，不会一张图占掉整页。
+    用 Word 的命名节（WordSection1）把页面定成 A4 纵向、四边 1.8cm 页边距
+    （和 PDF 一样），并声明打印视图——WPS / Word 打开就是一张张 A4 纸的页面视图，
+    不再按「网页」那样拉成一整条；答案另起一页，和 PDF 一致。
     answers 传了才在末尾加「二、参考答案与解析」，没点「生成答案」就只出题目。
     """
     items = list(items)
@@ -397,15 +400,21 @@ def paper_to_word_html(title, subject_name, items, answers=None) -> str:
     created = timezone.localtime().strftime("%Y-%m-%d")
     answers_block = ""
     if answer_html:
+        # 和 PDF 一样：答案区另起一页
         answers_block = (
-            '<h2>二、参考答案与解析</h2>\n  ' + "".join(answer_html)
+            '<h2 style="page-break-before: always">二、参考答案与解析</h2>\n  '
+            + "".join(answer_html)
         )
     return f"""<html xmlns:o="urn:schemas-microsoft-com:office:office"
       xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40">
 <head><meta charset="utf-8">
+<!--[if gte mso 9]><xml><w:WordDocument><w:View>Print</w:View><w:Zoom>100</w:Zoom></w:WordDocument></xml><![endif]-->
 <title>{escape(title)}</title>
 <style>
-  @page {{ size: A4; margin: 2cm 1.8cm; }}
+  /* Word 的命名节：A4 纵向 + 四边 1.8cm 页边距（和 PDF 的 18mm 页边距一致），
+     div.WordSection1 绑到这一节上，WPS / Word 才会按 A4 纸一页页排 */
+  @page WordSection1 {{ size: 21.0cm 29.7cm; margin: 1.8cm 1.8cm 1.8cm 1.8cm; mso-page-orientation: portrait; }}
+  div.WordSection1 {{ page: WordSection1; }}
   body {{ font-family: "宋体", SimSun, serif; font-size: 11pt; line-height: 1.8; color: #1e1b2e; }}
   h1 {{ font-family: "黑体", SimHei; font-size: 18pt; text-align: center; margin: 0 0 4pt; }}
   .sub {{ text-align: center; font-size: 9pt; color: #555; margin: 0 0 16pt; }}
@@ -422,11 +431,13 @@ def paper_to_word_html(title, subject_name, items, answers=None) -> str:
   .ans-step {{ margin: 0 0 2pt 14pt; font-size: 9.5pt; color: #333; }}
 </style></head>
 <body>
+<div class="WordSection1">
   <h1>{escape(title)}</h1>
   <p class="sub">题目数：{len(items)}　|　生成日期：{created}</p>
   <h2>一、题目</h2>
   {''.join(rows)}
   {answers_block}
+</div>
 </body></html>"""
 
 
