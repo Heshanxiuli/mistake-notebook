@@ -1726,6 +1726,77 @@ class PaperExportTests(BaseSetUp):
         self.assertEqual(paper.answer_mode, "none")
 
 
+    def test_meta_labels_sit_above_question_in_word_and_pdf(self):
+        """卷面标签（科目 / 难度 / 来源）排在题目上面一行，下一排才是题目。"""
+        self.login()
+        text_q = self.make_mistake(stem="一个圆的直径是10厘米，面积是多少？", difficulty=3)
+        image_q = self.make_mistake(
+            stem="",
+            difficulty=2,
+            image=SimpleUploadedFile("q.png", make_png(800, 500), content_type="image/png"),
+        )
+        self.client.post(reverse("notebook:paper_create"), {"ids": [text_q.pk, image_q.pk]})
+        paper = Paper.objects.get()
+
+        html = self.client.get(
+            reverse("notebook:paper_export", args=[paper.pk]) + "?format=word"
+        ).content.decode("utf-8")
+        meta_at = html.index('class="meta"')
+        stem_at = html.index("一个圆的直径是10厘米")
+        self.assertLess(meta_at, stem_at)
+        # 题号在左、题干 / 照片在右的两列表格
+        self.assertIn('class="qtable"', html)
+        self.assertIn('class="qno"', html)
+        self.assertIn('class="qbody"', html)
+        # 图片题：标签也在照片上面
+        second_meta = html.index('class="meta"', meta_at + 1)
+        photo_at = html.index('class="qphoto"')
+        self.assertLess(second_meta, photo_at)
+
+        import pypdfium2 as pdfium
+
+        raw = self.client.get(
+            reverse("notebook:paper_export", args=[paper.pk]) + "?format=pdf"
+        ).content
+        pdf = pdfium.PdfDocument(raw)
+        try:
+            text = pdf[0].get_textpage().get_text_range()
+        finally:
+            pdf.close()
+        first_meta = text.index("科目：数学")
+        stem_text = text.index("圆的直径")
+        second_meta = text.rindex("科目：数学")
+        self.assertLess(first_meta, stem_text)
+        self.assertLess(stem_text, second_meta)
+
+    def test_word_image_sizes_capped_like_pdf(self):
+        """Word 图片和 PDF 一个量级：宽度不超正文宽、太高的压到 480px。"""
+        self.login()
+        tall = self.make_mistake(
+            stem="",
+            image=SimpleUploadedFile("tall.png", make_png(400, 2000), content_type="image/png"),
+        )
+        self.client.post(reverse("notebook:paper_create"), {"ids": [tall.pk]})
+        paper = Paper.objects.get()
+        html = self.client.get(
+            reverse("notebook:paper_export", args=[paper.pk]) + "?format=word"
+        ).content.decode("utf-8")
+        self.assertIn('height="480"', html)
+        self.assertIn('width="96"', html)
+
+        wide = self.make_mistake(
+            stem="",
+            image=SimpleUploadedFile("wide.png", make_png(1400, 700), content_type="image/png"),
+        )
+        wide_paper = Paper.objects.create(owner=self.user, title="宽图卷", subject=self.subject)
+        wide_paper.mistakes.set([wide])
+        html = self.client.get(
+            reverse("notebook:paper_export", args=[wide_paper.pk]) + "?format=word"
+        ).content.decode("utf-8")
+        self.assertIn('width="600"', html)
+        self.assertIn('height="300"', html)
+
+
 class AnswerSolverTests(BaseSetUp):
     """没配大模型时用的离线解题器，认得出的题型要算出正确结果。"""
 
@@ -3238,6 +3309,29 @@ class PrintPreviewTests(BaseSetUp):
         self.assertEqual(inline["X-Frame-Options"], "SAMEORIGIN")
         download = self.client.get(reverse("notebook:document_download", args=[doc.pk]))
         self.assertTrue(download["Content-Disposition"].startswith("attachment"))
+
+    def test_word_preview_iframe_scales_images_to_screen(self):
+        """App 里预览 Word：iframe 版额外补屏幕样式让图片按手机宽度缩放，原文件不动。"""
+        doc = self._make_doc("word")
+        inline = self.client.get(reverse("notebook:document_inline", args=[doc.pk]))
+        body = b"".join(inline.streaming_content).decode("utf-8")
+        self.assertIn('id="word-app-preview"', body)
+        self.assertIn("max-width: 100% !important", body)
+        self.assertIn("</body></html>", body)
+        self.assertIn('class="qtable"', body)
+
+        # 下载下来的文件 / 磁盘上的原文件里都没有这段预览样式，Word 打开还是 A4 排版
+        download = self.client.get(reverse("notebook:document_download", args=[doc.pk]))
+        self.assertNotIn("word-app-preview", b"".join(download.streaming_content).decode("utf-8", "ignore"))
+        doc.file.open("rb")
+        on_disk = doc.file.read().decode("utf-8", "ignore")
+        doc.file.close()
+        self.assertNotIn("word-app-preview", on_disk)
+
+    def test_pdf_inline_not_touched_by_word_preview_style(self):
+        doc = self._make_doc("pdf")
+        inline = self.client.get(reverse("notebook:document_inline", args=[doc.pk]))
+        self.assertNotIn(b"word-app-preview", b"".join(inline.streaming_content))
 
     def test_word_document_edit_saves_back(self):
         doc = self._make_doc("word")

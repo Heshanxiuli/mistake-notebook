@@ -11,6 +11,7 @@ import base64
 from io import BytesIO
 
 from django.utils import timezone
+from django.utils.html import escape
 from PIL import Image as PILImage
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle
@@ -34,8 +35,9 @@ IMAGE_QUALITY = 86
 PDF_CONTENT_W = A4[0] - 36 * mm
 PDF_MAX_IMG_H = 360
 # Word（HTML 版 .doc）正文宽度按 96dpi 折算成 px，单张图高度也封顶，免得整页放不下
+# 上限跟 PDF 的 360pt 对齐（360pt ≈ 480px @96dpi），两种导出看起来一个量级
 WORD_CONTENT_PX = 600
-WORD_MAX_IMG_PX = 760
+WORD_MAX_IMG_PX = 480
 # 题干里的表格 / 图形补图：只占正文一小块，不能跟整页照片一样大
 WORD_SHOT_PX = 320
 WORD_SHOT_H_PX = 240
@@ -272,15 +274,18 @@ def _read_shots(mistake):
 
 
 def _word_image_tag(data, max_w=WORD_CONTENT_PX, max_h=WORD_MAX_IMG_PX) -> str:
-    """Word（HTML 版 .doc）里的内嵌图：base64 直接塞进文件，换台电脑也不会掉图。"""
+    """Word（HTML 版 .doc）里的内嵌图：base64 直接塞进文件，换台电脑也不会掉图。
+
+    width / height 按正文宽度等比缩放写死（Word 认属性里的像素）；
+    App 的 iframe 预览里再由 screen 样式把图片缩到 100% 宽，两边都不撑破。
+    """
     raw, mime, width, height = data
     scale = min(1.0, max_w / float(width), max_h / float(height))
     width, height = max(1, int(width * scale)), max(1, int(height * scale))
     payload = base64.b64encode(raw).decode("ascii")
     return (
         f'<img src="data:{mime};base64,{payload}" '
-        f'width="{width}" height="{height}" vspace="6" '
-        f'style="margin-top:6px" alt="题目图片">'
+        f'width="{width}" height="{height}" alt="题目图片">'
     )
 
 
@@ -305,6 +310,9 @@ def _pdf_image(data, max_w=PDF_CONTENT_W, max_h=PDF_MAX_IMG_H) -> RLImage | None
 def paper_to_word_html(title, subject_name, items, answers=None) -> str:
     """生成 Word 可识别的 HTML（.doc），图片题把原图 base64 内嵌进去。
 
+    版式和 PDF 对齐：每道题第一排是灰色标签（科目 / 难度 / 来源 / 错误次数），
+    下一排才是题目——题号在左、题干或照片在右，左右两列对齐；
+    图片按正文宽度等比缩放、太高的也压一档，不会一张图占掉整页。
     answers 传了才在末尾加「二、参考答案与解析」，没点「生成答案」就只出题目。
     """
     items = list(items)
@@ -313,26 +321,28 @@ def paper_to_word_html(title, subject_name, items, answers=None) -> str:
         # 卷面统一按录入时的题目照片排版：有照片就不排题干文字，没照片才排题干
         data = _read_image(m) if m.image else None
         stem = "" if data else (m.stem.strip() or ("（未填写题干）" if not m.image else ""))
-        picture = ""
         shots = _read_shots(m)
+        body = []
         if data:
-            # 图和题号写在同一段里（中间用 <br>），Word 分页时才不会把图甩到下一页去；
-            # 中间塞一行 6pt 的空白行，图别贴着题号
-            picture = (
-                '<br><span style="font-size:6pt;line-height:6pt">&nbsp;</span><br>'
-                + _word_image_tag(data)
-            )
+            body.append(f'<p class="qphoto">{_word_image_tag(data)}</p>')
+        elif stem:
+            body.append(f'<p class="qstem">{escape(stem)}</p>')
         for shot in shots:
-            picture += (
-                '<br><span style="font-size:6pt;line-height:6pt">&nbsp;</span><br>'
-                + _word_image_tag(shot, WORD_SHOT_PX, WORD_SHOT_H_PX)
+            body.append(
+                f'<p class="qshot">{_word_image_tag(shot, WORD_SHOT_PX, WORD_SHOT_H_PX)}</p>'
             )
+        if not body:
+            body.append('<p class="qstem">（未填写题干）</p>')
         rows.append(
             f"""
-            <p class="q"><b>{i}.</b> {stem}{picture}</p>
-            <p class="meta">科目：{m.subject.name}　难度：{'★' * m.difficulty}　
-            来源：{m.source or '—'}　错误次数：{m.wrong_count}</p>
-            <p class="blank">&nbsp;</p>
+            <p class="meta">科目：{escape(m.subject.name)}　难度：{'★' * m.difficulty}　来源：{escape(m.source or '—')}　错误次数：{m.wrong_count}</p>
+            <table class="qtable" width="100%" cellpadding="0" cellspacing="0" border="0">
+              <tr>
+                <td class="qno" width="26" valign="top"><b>{i}.</b></td>
+                <td class="qbody" valign="top">{''.join(body)}</td>
+              </tr>
+            </table>
+            <p class="gap">&nbsp;</p>
             """
         )
 
@@ -343,10 +353,10 @@ def paper_to_word_html(title, subject_name, items, answers=None) -> str:
         detail = ""
         if analysis:
             detail = "".join(
-                '<p class="ans-step">' + line + "</p>" for line in analysis.splitlines()
+                '<p class="ans-step">' + escape(line) + "</p>" for line in analysis.splitlines()
             )
         answer_html.append(
-            f'<p class="ans"><b>{no}.</b> {answer or "（未生成）"}{tag}</p>{detail}'
+            f'<p class="ans"><b>{no}.</b> {escape(answer or "（未生成）")}{tag}</p>{detail}'
         )
 
     created = timezone.localtime().strftime("%Y-%m-%d")
@@ -358,24 +368,28 @@ def paper_to_word_html(title, subject_name, items, answers=None) -> str:
     return f"""<html xmlns:o="urn:schemas-microsoft-com:office:office"
       xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40">
 <head><meta charset="utf-8">
-<title>{title}</title>
+<title>{escape(title)}</title>
 <style>
   @page {{ size: A4; margin: 2cm 1.8cm; }}
-  body {{ font-family: "宋体", SimSun, serif; font-size: 11pt; line-height: 1.8; }}
-  h1 {{ font-family: "黑体", SimHei; font-size: 18pt; text-align: center; margin-bottom: 4pt; }}
-  .sub {{ text-align: center; font-size: 9pt; color: #555; margin-bottom: 18pt; }}
-  .q {{ margin: 14pt 0 4pt; }}
-  .meta {{ font-size: 9pt; color: #666; margin: 0 0 6pt; }}
-  .blank {{ border-bottom: 1px dotted #999; margin: 0 0 10pt; }}
-  h2 {{ font-family: "黑体", SimHei; font-size: 13pt; margin-top: 22pt; }}
-  .ans {{ margin: 8pt 0 2pt; font-size: 10pt; font-weight: bold; }}
-  .ans-step {{ margin: 0 0 2pt 12pt; font-size: 9.5pt; color: #333; }}
+  body {{ font-family: "宋体", SimSun, serif; font-size: 11pt; line-height: 1.8; color: #1e1b2e; }}
+  h1 {{ font-family: "黑体", SimHei; font-size: 18pt; text-align: center; margin: 0 0 4pt; }}
+  .sub {{ text-align: center; font-size: 9pt; color: #555; margin: 0 0 16pt; }}
+  h2 {{ font-family: "黑体", SimHei; font-size: 13pt; margin: 18pt 0 4pt; }}
+  .meta {{ font-size: 8.5pt; line-height: 1.4; color: #777; margin: 12pt 0 3pt; }}
+  .qtable {{ width: 100%; border-collapse: collapse; margin: 0; }}
+  .qno {{ width: 26px; padding: 0; font-weight: bold; }}
+  .qbody {{ padding: 0; }}
+  .qstem {{ margin: 0; font-size: 11pt; line-height: 1.8; }}
+  .qphoto {{ margin: 0 0 4pt; font-size: 1pt; line-height: 1.2; }}
+  .qshot {{ margin: 4pt 0 0; font-size: 1pt; line-height: 1.2; }}
+  .gap {{ margin: 0 0 8pt; font-size: 5pt; line-height: 5pt; }}
+  .ans {{ margin: 10pt 0 2pt; font-size: 10pt; font-weight: bold; }}
+  .ans-step {{ margin: 0 0 2pt 14pt; font-size: 9.5pt; color: #333; }}
   .mine {{ color: #7c3aed; font-weight: normal; }}
 </style></head>
 <body>
-  <h1>{title}</h1>
-  <p class="sub">科目：{subject_name or '综合'}　|　
-     题目数：{len(items)}　|　生成日期：{created}</p>
+  <h1>{escape(title)}</h1>
+  <p class="sub">科目：{escape(subject_name or '综合')}　|　题目数：{len(items)}　|　生成日期：{created}</p>
   <h2>一、题目</h2>
   {''.join(rows)}
   {answers_block}
@@ -396,7 +410,7 @@ def paper_to_pdf(title, subject_name, items, answers=None) -> bytes:
     head = ParagraphStyle("head", parent=base, fontSize=18, leading=26, alignment=1)
     sub = ParagraphStyle("sub", parent=base, fontSize=9, textColor="#555555", alignment=1)
     part = ParagraphStyle("part", parent=base, fontSize=13, leading=22, spaceBefore=12)
-    meta = ParagraphStyle("meta", parent=base, fontSize=8.5, textColor="#777777")
+    meta = ParagraphStyle("meta", parent=base, fontSize=8.5, leading=13, textColor="#777777")
     step = ParagraphStyle(
         "step", parent=base, fontSize=9.5, leading=17, leftIndent=12, textColor="#333333"
     )
@@ -426,12 +440,14 @@ def paper_to_pdf(title, subject_name, items, answers=None) -> bytes:
         # 卷面统一按录入时的题目照片排版：有照片就不排题干文字，没照片才排题干
         data = _read_image(m) if m.image else None
         stem = "" if data else (m.stem.strip() or ("（未填写题干）" if not m.image else ""))
+        # 标签（科目 / 难度 / 来源）放题目上面一行，下一排才是题目
         block = [
-            Paragraph(_xml(f"{i}. {stem}".strip()), base),
             Paragraph(
                 _xml(f"科目：{m.subject.name}　难度：{'★' * m.difficulty}　来源：{m.source or '—'}"),
                 meta,
             ),
+            Spacer(1, 3),
+            Paragraph(_xml(f"{i}. {stem}".strip()), base),
         ]
         shots = _read_shots(m)
         if data:

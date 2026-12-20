@@ -2468,12 +2468,69 @@ def _document_response(doc, as_attachment):
     )
 
 
+# App 内 Word 预览补充样式：磁盘上的 .doc 是按 A4 纸排版的（图片宽度写死 600px），
+# 手机屏的 iframe 只有 400 出头，直接塞进去图片会撑破横向被裁掉；
+# 只给 iframe 预览补一段屏幕样式（图片自适应宽度），不改原文件——下载到 Word 打开还是 A4 版式。
+_WORD_PREVIEW_STYLE = """<style id="word-app-preview">
+  html, body { background: #fff; }
+  body { margin: 0 !important; padding: 16px 16px 28px !important; max-width: none !important; }
+  h1 { font-size: 21px !important; line-height: 1.4 !important; margin: 4px 0 6px !important; }
+  h2 { font-size: 16px !important; line-height: 1.5 !important; margin: 18px 0 6px !important; }
+  .sub { font-size: 12px !important; line-height: 1.7 !important; margin: 0 0 14px !important; }
+  .meta { font-size: 11.5px !important; line-height: 1.5 !important; margin: 12px 0 4px !important; color: #7b6a94 !important; }
+  .q { font-size: 15px !important; line-height: 1.75 !important; margin: 8px 0 3px !important; }
+  .qstem { font-size: 15px !important; line-height: 1.75 !important; }
+  .blank { display: none !important; }
+  .qtable { width: 100% !important; table-layout: fixed !important; border-collapse: collapse !important; }
+  .qno { width: 24px !important; padding: 0 !important; font-size: 15px !important; }
+  .qbody { padding: 0 !important; font-size: 15px !important; }
+  .qphoto { margin: 0 0 4px !important; line-height: 1.2 !important; }
+  .qshot { margin: 4px 0 0 !important; line-height: 1.2 !important; }
+  .gap { font-size: 4px !important; line-height: 4px !important; margin: 0 0 8px !important; }
+  .ans { font-size: 14px !important; line-height: 1.6 !important; margin: 12px 0 3px !important; }
+  .ans-step { font-size: 13px !important; line-height: 1.7 !important; margin: 0 0 3px 12px !important; }
+  img { max-width: 100% !important; height: auto !important; }
+</style>
+"""
+
+
+def _word_preview_html(raw):
+    """给 Word 文档的 App 预览版塞一段只在 iframe 里生效的样式（磁盘上的原文件不动）。"""
+    lower = raw.lower()
+    pos = lower.find("</head>")
+    if pos != -1:
+        return raw[:pos] + _WORD_PREVIEW_STYLE + raw[pos:]
+    return _WORD_PREVIEW_STYLE + raw
+
+
 @login_required
 @xframe_options_sameorigin
 def document_inline(request, pk):
-    """App 内直接渲染用：PDF 走浏览器/pdf.js，Word 是 HTML 版 .doc。"""
+    """App 内直接渲染用：PDF 走浏览器/pdf.js，Word 是 HTML 版 .doc。
+
+    Word 版在 iframe 里预览时额外补一段屏幕样式，让图片按手机宽度缩放；
+    原文件不动，下载下来用 Word 打开仍是 A4 排版。
+    """
     doc = get_object_or_404(Document, pk=pk, owner=request.user)
-    return _document_response(doc, as_attachment=False)
+    if doc.fmt != "word":
+        return _document_response(doc, as_attachment=False)
+    try:
+        doc.file.open("rb")
+        raw = doc.file.read().decode("utf-8", "ignore")
+    except (FileNotFoundError, OSError, ValueError):
+        raise Http404("文档打不开")
+    finally:
+        try:
+            doc.file.close()
+        except Exception:
+            pass
+    html = _word_preview_html(raw).encode("utf-8")
+    return FileResponse(
+        BytesIO(html),
+        as_attachment=False,
+        filename=doc.title,
+        content_type="text/html; charset=utf-8",
+    )
 
 
 @login_required
