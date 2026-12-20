@@ -57,7 +57,43 @@ TYPE_FALLBACK = "解答题"
 
 def ordered_mistakes(paper):
     """按「科目 → 难度 → 录入顺序」排列试卷题目。"""
-    return paper.mistakes.select_related("subject").order_by("subject__sort", "difficulty", "id")
+    return (
+        paper.mistakes.select_related("subject")
+        .prefetch_related("tags")
+        .order_by("subject__sort", "difficulty", "id")
+    )
+
+
+def _source_text(mistake) -> str:
+    """这道题的来源：录题时勾的来源标签（可多个，用顿号连起来）。
+
+    以前读的是 Mistake.source 这个没人填的字段，结果导出的卷面每题都是「来源：—」；
+    现在改成读录题时真的选的来源标签，一个都没选就不显示「来源」这一项。
+    """
+    names = []
+    try:
+        tags = mistake.tags.all()
+    except Exception:
+        tags = []
+    for tag in tags:
+        name = (tag.name or "").strip()
+        if name and name not in names:
+            names.append(name)
+    if not names:
+        legacy = (getattr(mistake, "source", "") or "").strip()
+        if legacy:
+            names.append(legacy)
+    return "、".join(names)
+
+
+def _meta_text(mistake) -> str:
+    """题目上面那排灰色标签：难度、来源（有具体来源才写）、错误次数。"""
+    parts = [f"难度：{'★' * mistake.difficulty}"]
+    source = _source_text(mistake)
+    if source:
+        parts.append(f"来源：{source}")
+    parts.append(f"错误次数：{mistake.wrong_count}")
+    return "　".join(parts)
 
 
 def guess_type(mistake):
@@ -172,7 +208,6 @@ def paper_to_text(title, subject_name, items, answers=None) -> str:
     lines = [
         title,
         "=" * 32,
-        f"科目：{subject_name or '综合'}",
         f"题目数：{len(items)}",
         f"生成时间：{timezone.localtime().strftime('%Y-%m-%d %H:%M')}",
         "",
@@ -186,8 +221,9 @@ def paper_to_text(title, subject_name, items, answers=None) -> str:
         if m.shots.exists():
             text = f"{text or '（图片题）'}（另有 {m.shots.count()} 张补充图，见 App）"
         lines.append(f"{i}. {text or '（未填写题干）'}")
-        if m.source:
-            lines.append(f"   （来源：{m.source}）")
+        source = _source_text(m)
+        if source:
+            lines.append(f"   （来源：{source}）")
         lines.append("")
         lines.append("   答题区：________________________________________")
         lines.append("")
@@ -195,8 +231,8 @@ def paper_to_text(title, subject_name, items, answers=None) -> str:
     rows = _answer_rows(items, answers)
     if rows:
         lines += ["", "二、参考答案与解析", ""]
-        for no, answer, analysis, mine in rows:
-            lines.append(f"{no}. {answer or '（未生成）'}{'　（你自己写的）' if mine else ''}")
+        for no, answer, analysis, _mine in rows:
+            lines.append(f"{no}. {answer or '（未生成）'}")
             if analysis:
                 for line in analysis.splitlines():
                     lines.append(f"   {line}")
@@ -310,7 +346,7 @@ def _pdf_image(data, max_w=PDF_CONTENT_W, max_h=PDF_MAX_IMG_H) -> RLImage | None
 def paper_to_word_html(title, subject_name, items, answers=None) -> str:
     """生成 Word 可识别的 HTML（.doc），图片题把原图 base64 内嵌进去。
 
-    版式和 PDF 对齐：每道题第一排是灰色标签（科目 / 难度 / 来源 / 错误次数），
+    版式和 PDF 对齐：每道题第一排是灰色标签（难度 / 来源 / 错误次数），
     下一排才是题目——题号在左、题干或照片在右，左右两列对齐；
     图片按正文宽度等比缩放、太高的也压一档，不会一张图占掉整页。
     answers 传了才在末尾加「二、参考答案与解析」，没点「生成答案」就只出题目。
@@ -335,7 +371,7 @@ def paper_to_word_html(title, subject_name, items, answers=None) -> str:
             body.append('<p class="qstem">（未填写题干）</p>')
         rows.append(
             f"""
-            <p class="meta">科目：{escape(m.subject.name)}　难度：{'★' * m.difficulty}　来源：{escape(m.source or '—')}　错误次数：{m.wrong_count}</p>
+            <p class="meta">{escape(_meta_text(m))}</p>
             <table class="qtable" width="100%" cellpadding="0" cellspacing="0" border="0">
               <tr>
                 <td class="qno" width="26" valign="top"><b>{i}.</b></td>
@@ -349,14 +385,13 @@ def paper_to_word_html(title, subject_name, items, answers=None) -> str:
     answer_rows = _answer_rows(items, answers)
     answer_html = []
     for no, answer, analysis, mine in answer_rows:
-        tag = '　<span class="mine">（你自己写的）</span>' if mine else ""
         detail = ""
         if analysis:
             detail = "".join(
                 '<p class="ans-step">' + escape(line) + "</p>" for line in analysis.splitlines()
             )
         answer_html.append(
-            f'<p class="ans"><b>{no}.</b> {escape(answer or "（未生成）")}{tag}</p>{detail}'
+            f'<p class="ans"><b>{no}.</b> {escape(answer or "（未生成）")}</p>{detail}'
         )
 
     created = timezone.localtime().strftime("%Y-%m-%d")
@@ -385,11 +420,10 @@ def paper_to_word_html(title, subject_name, items, answers=None) -> str:
   .gap {{ margin: 0 0 8pt; font-size: 5pt; line-height: 5pt; }}
   .ans {{ margin: 10pt 0 2pt; font-size: 10pt; font-weight: bold; }}
   .ans-step {{ margin: 0 0 2pt 14pt; font-size: 9.5pt; color: #333; }}
-  .mine {{ color: #7c3aed; font-weight: normal; }}
 </style></head>
 <body>
   <h1>{escape(title)}</h1>
-  <p class="sub">科目：{escape(subject_name or '综合')}　|　题目数：{len(items)}　|　生成日期：{created}</p>
+  <p class="sub">题目数：{len(items)}　|　生成日期：{created}</p>
   <h2>一、题目</h2>
   {''.join(rows)}
   {answers_block}
@@ -429,7 +463,7 @@ def paper_to_pdf(title, subject_name, items, answers=None) -> bytes:
     story = [
         Paragraph(title, head),
         Paragraph(
-            f"科目：{subject_name or '综合'}　|　题目数：{len(items)}　|　"
+            f"题目数：{len(items)}　|　"
             f"生成日期：{timezone.localtime():%Y-%m-%d}",
             sub,
         ),
@@ -440,12 +474,9 @@ def paper_to_pdf(title, subject_name, items, answers=None) -> bytes:
         # 卷面统一按录入时的题目照片排版：有照片就不排题干文字，没照片才排题干
         data = _read_image(m) if m.image else None
         stem = "" if data else (m.stem.strip() or ("（未填写题干）" if not m.image else ""))
-        # 标签（科目 / 难度 / 来源）放题目上面一行，下一排才是题目
+        # 标签（难度 / 来源 / 错误次数）放题目上面一行，下一排才是题目
         block = [
-            Paragraph(
-                _xml(f"科目：{m.subject.name}　难度：{'★' * m.difficulty}　来源：{m.source or '—'}"),
-                meta,
-            ),
+            Paragraph(_xml(_meta_text(m)), meta),
             Spacer(1, 3),
             Paragraph(_xml(f"{i}. {stem}".strip()), base),
         ]
@@ -468,9 +499,8 @@ def paper_to_pdf(title, subject_name, items, answers=None) -> bytes:
     if answer_rows:
         story.append(PageBreak())
         story.append(Paragraph("二、参考答案与解析", part))
-        for no, answer, analysis, mine in answer_rows:
-            tag = "　（你自己写的）" if mine else ""
-            line = f"{no}. {answer or '（未生成）'}{tag}"
+        for no, answer, analysis, _mine in answer_rows:
+            line = f"{no}. {answer or '（未生成）'}"
             block = [Paragraph(_xml(line), base)]
             for text in analysis.splitlines():
                 block.append(Paragraph(_xml(text), step))

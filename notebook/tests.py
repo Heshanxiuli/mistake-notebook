@@ -1689,7 +1689,24 @@ class PaperExportTests(BaseSetUp):
 
         word = self.client.get(reverse("notebook:paper_export", args=[paper.pk]) + "?format=word")
         body = word.content.decode("utf-8")
-        self.assertIn("你自己写的", body)
+        self.assertIn("2 ∶ 5", body)
+        self.assertNotIn("你自己写的", body)
+
+        txt = self.client.get(reverse("notebook:paper_export", args=[paper.pk]) + "?format=txt")
+        txt_body = txt.content.decode("utf-8")
+        self.assertIn("2 ∶ 5", txt_body)
+        self.assertNotIn("你自己写的", txt_body)
+
+        import pypdfium2 as pdfium
+
+        raw = self.client.get(reverse("notebook:paper_export", args=[paper.pk]) + "?format=pdf").content
+        pdf = pdfium.PdfDocument(raw)
+        try:
+            pdf_text = "".join(pdf[i].get_textpage().get_text_range() for i in range(len(pdf)))
+        finally:
+            pdf.close()
+        self.assertIn("2 ∶ 5", pdf_text)
+        self.assertNotIn("你自己写的", pdf_text)
 
     def test_answers_can_be_cleared(self):
         """再点一次选「清除」，导出就回到只带题目。"""
@@ -1748,6 +1765,9 @@ class PaperExportTests(BaseSetUp):
         self.assertIn('class="qtable"', html)
         self.assertIn('class="qno"', html)
         self.assertIn('class="qbody"', html)
+        # 卷面不写科目；题目没选来源就不写来源（不再出现「来源：—」）
+        self.assertNotIn("科目", html)
+        self.assertNotIn("来源", html)
         # 图片题：标签也在照片上面
         second_meta = html.index('class="meta"', meta_at + 1)
         photo_at = html.index('class="qphoto"')
@@ -1763,11 +1783,67 @@ class PaperExportTests(BaseSetUp):
             text = pdf[0].get_textpage().get_text_range()
         finally:
             pdf.close()
-        first_meta = text.index("科目：数学")
+        self.assertNotIn("科目", text)
+        self.assertNotIn("来源", text)
+        first_meta = text.index("难度：★★★")
         stem_text = text.index("圆的直径")
-        second_meta = text.rindex("科目：数学")
+        second_meta = text.index("错误次数：1", stem_text)
         self.assertLess(first_meta, stem_text)
         self.assertLess(stem_text, second_meta)
+
+    def test_export_source_shows_real_tags_or_omits(self):
+        """来源：选了来源标签就写具体名字，没选就整项不显示，不再出现「来源：—」。"""
+        self.login()
+        tagged = self.make_mistake(stem="有标签的题：3/4 的倒数是多少？", difficulty=2)
+        unit_tag = KnowledgeTag.objects.create(name="第三单元测试卷")
+        tagged.tags.add(unit_tag)
+        legacy = self.make_mistake(
+            stem="老数据题：2/3 的倒数是多少？", difficulty=1, source="期中复习卷"
+        )
+        plain = self.make_mistake(stem="没标签的题：5/8 的倒数是多少？", difficulty=3)
+        self.client.post(
+            reverse("notebook:paper_create"), {"ids": [tagged.pk, legacy.pk, plain.pk]}
+        )
+        paper = Paper.objects.get()
+
+        html = self.client.get(
+            reverse("notebook:paper_export", args=[paper.pk]) + "?format=word"
+        ).content.decode("utf-8")
+        self.assertNotIn("科目", html)
+        self.assertNotIn("来源：—", html)
+        metas = re.findall(r'<p class="meta">(.*?)</p>', html)
+        self.assertEqual(
+            sorted(metas),
+            sorted(
+                [
+                    "难度：★　来源：期中复习卷　错误次数：1",
+                    "难度：★★　来源：第三单元测试卷　错误次数：1",
+                    "难度：★★★　错误次数：1",
+                ]
+            ),
+        )
+
+        txt = self.client.get(
+            reverse("notebook:paper_export", args=[paper.pk]) + "?format=txt"
+        ).content.decode("utf-8")
+        self.assertNotIn("科目", txt)
+        self.assertIn("（来源：第三单元测试卷）", txt)
+        self.assertIn("（来源：期中复习卷）", txt)
+        self.assertEqual(txt.count("来源"), 2)
+
+        import pypdfium2 as pdfium
+
+        raw = self.client.get(reverse("notebook:paper_export", args=[paper.pk]) + "?format=pdf").content
+        pdf = pdfium.PdfDocument(raw)
+        try:
+            text = "".join(pdf[i].get_textpage().get_text_range() for i in range(len(pdf)))
+        finally:
+            pdf.close()
+        self.assertNotIn("科目", text)
+        self.assertNotIn("来源：—", text)
+        self.assertEqual(text.count("来源"), 2)
+        self.assertIn("第三单元测试卷", text)
+        self.assertIn("期中复习卷", text)
 
     def test_word_image_sizes_capped_like_pdf(self):
         """Word 图片和 PDF 一个量级：宽度不超正文宽、太高的压到 480px。"""
